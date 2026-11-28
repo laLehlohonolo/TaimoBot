@@ -5,6 +5,7 @@ cleanup, contact a vault, or change provisioning/connection/key state.
 """
 import re
 import uuid
+from datetime import datetime
 
 from .database import get_connection
 from .broker_bridge_reconciliation import _verified_admin
@@ -162,7 +163,7 @@ def list_events(
     if before_created_at is not None and (
         not isinstance(before_created_at, str)
         or not before_created_at
-        or len(before_created_at) > 40
+        or len(before_created_at) != 19
         or not isinstance(before_event_id, str)
         or not re.fullmatch(
             r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
@@ -170,6 +171,11 @@ def list_events(
         )
     ):
         raise ReconciliationAuditError("Invalid audit pagination cursor.")
+    try:
+        datetime.strptime(before_created_at, "%Y-%m-%d %H:%M:%S")
+        before_event_id = str(uuid.UUID(before_event_id))
+    except ValueError as exc:
+        raise ReconciliationAuditError("Invalid audit pagination cursor.") from exc
 
     with get_connection() as connection:
         if not _verified_admin(connection, actor_id):
@@ -191,9 +197,11 @@ def list_events(
             """
             + where
             + " ORDER BY created_at DESC, event_id DESC LIMIT ?",
-            (*params, limit),
+            (*params, limit + 1),
         ).fetchall()
 
+    has_more = len(rows) > limit
+    rows = rows[:limit]
     events = [
         {
             "event_id": row["event_id"],
@@ -208,7 +216,7 @@ def list_events(
         for row in rows
     ]
     next_cursor = None
-    if len(events) == limit:
+    if has_more:
         next_cursor = {
             "before_created_at": events[-1]["created_at"],
             "before_event_id": events[-1]["event_id"],
