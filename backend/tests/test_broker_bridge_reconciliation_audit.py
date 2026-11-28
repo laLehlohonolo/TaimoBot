@@ -194,6 +194,57 @@ class BrokerBridgeReconciliationAuditTests(unittest.TestCase):
         with self.assertRaises(ReconciliationAuditError):
             list_events(actor_id=self.admin_id, limit=101)
 
+
+    def test_history_pagination_handles_tied_timestamps_and_stops_at_last_page(self):
+        for index in range(3):
+            append_event(
+                actor_id=self.admin_id,
+                operation_id=self.operation_id,
+                reason=f"Tied timestamp event {index}",
+                action="INSPECT",
+                classification="REQUIRES_OPERATOR_REVIEW",
+            )
+        first = list_events(actor_id=self.admin_id, limit=1)
+        self.assertIsNotNone(first["next_cursor"])
+        cursor = first["next_cursor"]
+        second = list_events(
+            actor_id=self.admin_id,
+            limit=1,
+            before_created_at=cursor["before_created_at"],
+            before_event_id=cursor["before_event_id"],
+        )
+        self.assertIsNotNone(second["next_cursor"])
+        cursor = second["next_cursor"]
+        third = list_events(
+            actor_id=self.admin_id,
+            limit=1,
+            before_created_at=cursor["before_created_at"],
+            before_event_id=cursor["before_event_id"],
+        )
+        self.assertEqual(third["next_cursor"], None)
+        ids = [
+            first["events"][0]["event_id"],
+            second["events"][0]["event_id"],
+            third["events"][0]["event_id"],
+        ]
+        self.assertEqual(len(set(ids)), 3)
+
+    def test_history_rejects_malformed_cursor_timestamp_and_uuid(self):
+        invalid_cursors = (
+            ("not-a-timestamp", "cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
+            ("2026-02-30 10:00:00", "cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
+            ("2026-11-28T10:00:00Z", "cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
+            ("2026-11-28 10:00:00", "not-a-uuid"),
+        )
+        for created_at, event_id in invalid_cursors:
+            with self.subTest(created_at=created_at, event_id=event_id):
+                with self.assertRaises(ReconciliationAuditError):
+                    list_events(
+                        actor_id=self.admin_id,
+                        before_created_at=created_at,
+                        before_event_id=event_id,
+                    )
+
     def test_history_pagination_is_stable_and_empty_filter_returns_no_rows(self):
         for index in range(3):
             append_event(
