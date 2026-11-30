@@ -65,10 +65,8 @@ assert(me.response.status === 200 && me.payload.email === email, "Authenticated 
 console.log("PASS: Bearer token authenticates the current user.");
 
 const strategyLibrary = await request("/strategies", { token });
-assert(strategyLibrary.response.status === 200, "Strategy knowledge library could not be loaded.");
-assert(strategyLibrary.payload.count >= 10, "Built-in reference strategies were not seeded.");
-assert(strategyLibrary.payload.strategies.every(item => item.evidence_status === "UNVALIDATED"), "Reference techniques must not be treated as validated strategies.");
-console.log("PASS: Authenticated user can read the unvalidated strategy reference library.");
+assert(strategyLibrary.response.status === 403, "Participant was able to list the private strategy research library.");
+console.log("PASS: Participant cannot list private strategy research.");
 
 const strategyContribution = await request("/strategies", {
   method: "POST",
@@ -82,9 +80,12 @@ const strategyContribution = await request("/strategies", {
     risk_notes: "This is unvalidated test data and must remain within the one percent risk ceiling."
   }
 });
-assert(strategyContribution.response.status === 200, "Strategy contribution failed: " + JSON.stringify(strategyContribution.payload));
-assert(strategyContribution.payload.evidence_status === "UNVALIDATED", "New strategy must default to unvalidated.");
-console.log("PASS: Strategy knowledge can be contributed and remains unvalidated.");
+assert(strategyContribution.response.status === 403, "Participant was able to submit to the private strategy research library.");
+console.log("PASS: Participant cannot submit private strategy research.");
+
+const strategyDetail = await request("/strategies/strat_integration_private_probe", { token });
+assert(strategyDetail.response.status === 403, "Participant was able to read a private strategy detail.");
+console.log("PASS: Participant cannot read private strategy details.");
 
 const accountId = "INT-" + unique;
 const created = await request("/accounts", {
