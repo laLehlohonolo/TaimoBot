@@ -147,7 +147,12 @@ def parse_legacy_futures_only_csv(
             )
         seen_ids.add(record_id)
 
-        date_text = _required_text(row, "report_date_as_yyyy_mm_dd", row_number)
+        date_value = row.get("report_date_as_yyyy_mm_dd")
+        if not isinstance(date_value, str) or not date_value.strip():
+            raise COTLegacyCsvParseError(
+                f"row {row_number}: report date is required"
+            )
+        date_text = date_value.strip()
         try:
             if len(date_text) != 10:
                 raise ValueError("date must contain exactly 10 characters")
