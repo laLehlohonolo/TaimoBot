@@ -6,9 +6,14 @@ It deliberately never returns original payload bytes or parses source contents.
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from .auth_routes import current_user, require_admin
 from .database import get_connection
+from .institutional_positioning.raw_review_decisions import (
+    RawCotReviewDecision,
+    append_raw_cot_review_decision,
+)
 
 router = APIRouter()
 
@@ -131,4 +136,70 @@ def get_raw_cot_artifact_review(artifact_id: str, user=Depends(current_user)):
         "backtest_eligible": False,
         "execution_eligible": False,
         "payload_included": False,
+    }
+
+
+class RawCotReviewDecisionRequest(BaseModel):
+    decision: RawCotReviewDecision
+    rationale: str = Field(min_length=10, max_length=2000)
+
+
+@router.post(
+    "/admin/brain/raw-cot-artifacts/{artifact_id}/review-decisions",
+    status_code=201,
+)
+def append_raw_cot_review_decision_route(
+    artifact_id: str,
+    request: RawCotReviewDecisionRequest,
+    user=Depends(current_user),
+):
+    """Append an admin review disposition without changing artifact eligibility."""
+    require_admin(user)
+    try:
+        with get_connection() as connection:
+            return append_raw_cot_review_decision(
+                connection,
+                artifact_id=artifact_id,
+                actor_user_id=user["user_id"],
+                actor_email=user["email"],
+                decision=request.decision,
+                rationale=request.rationale,
+            )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Raw COT artifact not found.")
+
+
+@router.get("/admin/brain/raw-cot-artifacts/{artifact_id}/review-decisions")
+def list_raw_cot_review_decisions(artifact_id: str, user=Depends(current_user)):
+    """Return immutable administrator review history for one artifact."""
+    require_admin(user)
+    with get_connection() as connection:
+        artifact = connection.execute(
+            "SELECT artifact_id FROM raw_cot_artifact_versions WHERE artifact_id = ?",
+            (artifact_id,),
+        ).fetchone()
+        if artifact is None:
+            raise HTTPException(status_code=404, detail="Raw COT artifact not found.")
+        rows = connection.execute(
+            """
+            SELECT decision_id, artifact_id, actor_user_id, actor_email,
+                   decision, rationale, created_at
+            FROM raw_cot_review_decisions
+            WHERE artifact_id = ?
+            ORDER BY created_at ASC, decision_id ASC
+            """,
+            (artifact_id,),
+        ).fetchall()
+    return {
+        "decisions": [
+            {
+                **dict(row),
+                "analysis_eligible": False,
+                "backtest_eligible": False,
+                "execution_eligible": False,
+            }
+            for row in rows
+        ],
+        "artifact_id": artifact_id,
+        "review_only": True,
     }
