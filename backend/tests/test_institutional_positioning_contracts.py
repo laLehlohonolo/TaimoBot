@@ -217,5 +217,22 @@ class PositioningObservationContractTests(unittest.TestCase):
         self.assertEqual(result.status, EligibilityStatus.AVAILABLE)
 
 
+    def test_malformed_observation_fails_closed(self):
+        observation = make_observation(quality_status=QualityStatus.MALFORMED)
+        result = point_in_time_eligibility(
+            observation, datetime(2026, 11, 27, 22, 0, tzinfo=timezone.utc)
+        )
+        self.assertFalse(result.eligible)
+        self.assertEqual(result.status, EligibilityStatus.MALFORMED)
+
+    def test_revision_pending_observation_fails_closed(self):
+        observation = make_observation(quality_status=QualityStatus.REVISION_PENDING)
+        result = point_in_time_eligibility(
+            observation, datetime(2026, 11, 27, 22, 0, tzinfo=timezone.utc)
+        )
+        self.assertFalse(result.eligible)
+        self.assertEqual(result.status, EligibilityStatus.REVISION_PENDING)
+
+
 if __name__ == "__main__":
     unittest.main()
