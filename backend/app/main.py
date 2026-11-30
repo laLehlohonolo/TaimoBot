@@ -1087,8 +1087,9 @@ from .copy_trading import (
 
 @app.get("/strategies")
 def strategy_library(user=Depends(current_user)):
-    """List built-in reference techniques and this user's contributions."""
-    return list_strategies(user["user_id"])
+    """Admin-only access to the complete private strategy research library."""
+    require_admin(user)
+    return list_strategies()
 
 
 @app.post("/strategies")
@@ -1096,7 +1097,8 @@ def add_strategy_knowledge(
     request: StrategyKnowledgeRequest,
     user=Depends(current_user)
 ):
-    """Store a strategy idea as unvalidated knowledge, never as an active signal."""
+    """Allow administrators to store unvalidated research notes, never active signals."""
+    require_admin(user)
     return create_strategy(
         user["user_id"],
         request.model_dump()
@@ -1105,7 +1107,9 @@ def add_strategy_knowledge(
 
 @app.get("/strategies/{strategy_id}")
 def strategy_details(strategy_id: str, user=Depends(current_user)):
-    strategy = get_strategy(strategy_id, user["user_id"])
+    """Admin-only access to individual strategy research records."""
+    require_admin(user)
+    strategy = get_strategy(strategy_id)
     if strategy is None:
         raise HTTPException(status_code=404, detail="Strategy not found.")
     return strategy
