@@ -115,7 +115,7 @@ class COTCsvParserTests(unittest.TestCase):
             self.parse(csv_bytes([valid_row(), valid_row()]))
 
     def test_rejects_invalid_report_dates(self):
-        for bad_date in ("", "not-a-date", "17-11-2026"):
+        for bad_date in ("", "not-a-date", "17-11-2026", "2026-11-17garbage", "2026-11-17T00:00:00Z"):
             with self.subTest(report_date=bad_date):
                 with self.assertRaisesRegex(COTCsvParseError, "report date"):
                     self.parse(csv_bytes([valid_row(report_date=bad_date)]))
