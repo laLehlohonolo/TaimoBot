@@ -2,7 +2,7 @@ name: TaimoBot application checks
 
 on:
   push:
-    branches: [main, fix/session-calendar-registry-ci, feature/cot-typed-observation-contracts, feature/comex-gold-contract-mapping, feature/cot-raw-intake-quarantine, feature/cot-raw-artifact-store, feature/admin-cot-quarantine-review, feature/cot-review-decision-ledger]
+    branches: [main, fix/session-calendar-registry-ci, feature/cot-typed-observation-contracts, feature/comex-gold-contract-mapping, feature/cot-raw-intake-quarantine, feature/cot-raw-artifact-store, feature/admin-cot-quarantine-review, feature/cot-review-decision-ledger, feature/cot-disaggregated-csv-quarantine-parser]
   pull_request:
     branches: [main, fix/session-calendar-registry-ci, feature/cot-typed-observation-contracts, feature/comex-gold-contract-mapping, feature/cot-raw-intake-quarantine, feature/cot-raw-artifact-store, feature/admin-cot-quarantine-review]
   workflow_dispatch:
