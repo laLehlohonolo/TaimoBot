@@ -97,7 +97,7 @@ def test_rejects_invalid_utf8():
 
 def test_rejects_missing_header():
     with pytest.raises(COTCsvParseError, match="header"):
-        parse(b"")
+        parse(b"\n")
 
 
 def test_rejects_missing_required_column():
