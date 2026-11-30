@@ -5,7 +5,7 @@ all original CSV fields as strings and does not calculate positioning,
 resolve contract mappings, create eligible observations, or authorize use.
 """
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 import csv
 import io
 
