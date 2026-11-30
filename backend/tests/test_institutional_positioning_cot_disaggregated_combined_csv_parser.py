@@ -18,6 +18,15 @@ HEADERS = [
     "open_interest_all",
     "prod_merc_positions_long",
     "prod_merc_positions_short",
+    "swap_positions_long_all",
+    "swap__positions_short_all",
+    "swap__positions_spread_all",
+    "m_money_positions_long_all",
+    "m_money_positions_short_all",
+    "m_money_positions_spread_all",
+    "other_rept_positions_long_all",
+    "other_rept_positions_short_all",
+    "other_rept_positions_spread_all",
 ]
 
 
@@ -33,6 +42,7 @@ def valid_row(record_id="combined-1", report_date="2026-11-17",
     return [
         record_id, report_date, "GOLD - COMMODITY EXCHANGE INC.",
         code, open_interest, "100", "90",
+        "80", "70", "5", "60", "50", "4", "40", "30", "3",
     ]
 
 
@@ -58,7 +68,11 @@ class DisaggregatedCombinedCsvParserTests(unittest.TestCase):
     def test_preserves_raw_position_fields_as_text(self):
         item = self.parse(csv_bytes([valid_row()]))[0]
         self.assertEqual(dict(item.raw_fields)["prod_merc_positions_long"], "100")
-        self.assertEqual(dict(item.raw_fields)["prod_merc_positions_short"], "90")
+        raw = dict(item.raw_fields)
+        self.assertEqual(raw["prod_merc_positions_short"], "90")
+        self.assertEqual(raw["swap__positions_spread_all"], "5")
+        self.assertEqual(raw["m_money_positions_long_all"], "60")
+        self.assertEqual(raw["other_rept_positions_short_all"], "30")
 
     def test_accepts_utf8_bom(self):
         self.assertEqual(
@@ -107,6 +121,16 @@ class DisaggregatedCombinedCsvParserTests(unittest.TestCase):
             "id", "report_date_as_yyyy_mm_dd", "contract_market_name",
             "cftc_contract_market_code", "open_interest_all",
         })
+
+    def test_rejects_missing_cohort_position_column(self):
+        missing_column = "m_money_positions_spread_all"
+        headers = [name for name in HEADERS if name != missing_column]
+        row = [value for name, value in zip(HEADERS, valid_row())
+               if name != missing_column]
+        with self.assertRaisesRegex(
+            COTCombinedCsvParseError, "cohort-position columns"
+        ):
+            self.parse(csv_bytes([row], headers=headers))
 
     def test_rejects_duplicate_headers(self):
         headers = HEADERS + ["id"]
