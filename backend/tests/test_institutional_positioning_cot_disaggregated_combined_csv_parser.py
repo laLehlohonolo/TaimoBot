@@ -159,13 +159,9 @@ class DisaggregatedCombinedCsvParserTests(unittest.TestCase):
                     self.parse(csv_bytes([valid_row(open_interest=value)]))
 
     def test_rejects_short_rows(self):
-        payload = (
-            b"id,report_date_as_yyyy_mm_dd,contract_market_name,"
-            b"cftc_contract_market_code,open_interest_all\n"
-            b"combined-1,2026-11-17,Gold,088691\n"
-        )
+        row = valid_row()[:-1]
         with self.assertRaisesRegex(COTCombinedCsvParseError, "fewer values"):
-            self.parse(payload)
+            self.parse(csv_bytes([row]))
 
     def test_rejects_long_rows(self):
         with self.assertRaisesRegex(COTCombinedCsvParseError, "more values"):
@@ -176,7 +172,8 @@ class DisaggregatedCombinedCsvParserTests(unittest.TestCase):
             self.parse(csv_bytes([]))
 
     def test_rejects_blank_market_name(self):
-        row = ["combined-1", "2026-11-17", "", "088691", "10", "1", "1"]
+        row = valid_row()
+        row[2] = ""
         with self.assertRaisesRegex(COTCombinedCsvParseError, "contract_market_name"):
             self.parse(csv_bytes([row]))
 
