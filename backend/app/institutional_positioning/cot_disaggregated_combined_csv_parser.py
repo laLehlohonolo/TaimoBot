@@ -23,6 +23,21 @@ REQUIRED_COLUMNS = frozenset({
     "cftc_contract_market_code",
     "open_interest_all",
 })
+# CFTC PRE Disaggregated Combined current-position fields for all four cohorts.
+# API field names are retained exactly, including the source's double underscore.
+REQUIRED_POSITION_COLUMNS = frozenset({
+    "prod_merc_positions_long",
+    "prod_merc_positions_short",
+    "swap_positions_long_all",
+    "swap__positions_short_all",
+    "swap__positions_spread_all",
+    "m_money_positions_long_all",
+    "m_money_positions_short_all",
+    "m_money_positions_spread_all",
+    "other_rept_positions_long_all",
+    "other_rept_positions_short_all",
+    "other_rept_positions_spread_all",
+})
 
 
 @dataclass(frozen=True)
@@ -85,10 +100,10 @@ def parse_disaggregated_combined_csv(
     if len(headers) != len(set(headers)):
         raise COTCombinedCsvParseError("CSV contains duplicate column names")
 
-    missing = REQUIRED_COLUMNS.difference(headers)
+    missing = (REQUIRED_COLUMNS | REQUIRED_POSITION_COLUMNS).difference(headers)
     if missing:
         raise COTCombinedCsvParseError(
-            "CSV schema is missing required columns: " + ", ".join(sorted(missing))
+            "CSV schema is missing required identifier or cohort-position columns: " + ", ".join(sorted(missing))
         )
 
     candidates = []
