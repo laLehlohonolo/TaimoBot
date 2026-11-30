@@ -2,7 +2,7 @@ name: TaimoBot application checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/session-calendar-registry-ci, feature/cot-typed-observation-contracts]
   pull_request:
     branches: [main]
   workflow_dispatch:
