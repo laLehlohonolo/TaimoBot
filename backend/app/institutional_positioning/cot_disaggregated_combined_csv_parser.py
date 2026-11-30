@@ -68,7 +68,12 @@ def _required_text(row, field, row_number):
 
 def _validate_nonnegative_integer_count(row, field, row_number):
     """Validate a CFTC count while leaving its original CSV text untouched."""
-    value = _required_text(row, field, row_number)
+    value = row.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise COTCombinedCsvParseError(
+            f"row {row_number}: {field} must be a nonnegative integer count"
+        )
+    value = value.strip()
     try:
         numeric = Decimal(value)
     except InvalidOperation as exc:
