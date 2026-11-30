@@ -53,6 +53,15 @@ class PositioningObservationContractTests(unittest.TestCase):
         self.assertEqual(observation.report_family, ReportFamily.DISAGGREGATED)
         self.assertEqual(observation.cohort, Cohort.MANAGED_MONEY)
 
+    def test_futures_and_options_combined_scope_is_explicitly_supported(self):
+        observation = make_observation(
+            position_scope=PositionScope.FUTURES_AND_OPTIONS_COMBINED
+        )
+        self.assertEqual(
+            observation.position_scope,
+            PositionScope.FUTURES_AND_OPTIONS_COMBINED,
+        )
+
     def test_tff_dealer_category_is_distinct_from_disaggregated_categories(self):
         with self.assertRaises(ContractValidationError):
             make_observation(cohort=Cohort.DEALER_INTERMEDIARY)
