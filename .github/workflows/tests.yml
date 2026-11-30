@@ -67,7 +67,7 @@ jobs:
       - name: Run ten restore PID identity checks sequentially
         run: python scripts/run_restore_pid_identity.py
       - name: Run ten concurrent restore audit append checks sequentially
-        run: python scripts/run_restore_concurrent_restore_audit.py
+        run: python scripts/run_restore_concurrent_audit.py
       - name: Run ten restore audit append crash-boundary checks sequentially
         run: python scripts/run_restore_audit_append_crash_boundaries.py
       - name: Run ten restore audit fsync durability checks sequentially
