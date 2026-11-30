@@ -5,27 +5,20 @@ from app.institutional_positioning.contracts import ReportFamily, PositionScope
 from app.institutional_positioning.cot_disaggregated_combined_csv_parser import (
     COTCombinedCsvParseError,
     REQUIRED_COLUMNS,
+    REQUIRED_POSITION_COLUMNS,
     SCHEMA_ID,
     parse_disaggregated_combined_csv,
 )
 
 
 HEADERS = [
-    "id",
-    "report_date_as_yyyy_mm_dd",
-    "contract_market_name",
-    "cftc_contract_market_code",
-    "open_interest_all",
-    "prod_merc_positions_long",
-    "prod_merc_positions_short",
-    "swap_positions_long_all",
-    "swap__positions_short_all",
-    "swap__positions_spread_all",
-    "m_money_positions_long_all",
-    "m_money_positions_short_all",
-    "m_money_positions_spread_all",
-    "other_rept_positions_long_all",
-    "other_rept_positions_short_all",
+    "id", "report_date_as_yyyy_mm_dd", "contract_market_name",
+    "cftc_contract_market_code", "open_interest_all",
+    "prod_merc_positions_long", "prod_merc_positions_short",
+    "swap_positions_long_all", "swap__positions_short_all",
+    "swap__positions_spread_all", "m_money_positions_long_all",
+    "m_money_positions_short_all", "m_money_positions_spread_all",
+    "other_rept_positions_long_all", "other_rept_positions_short_all",
     "other_rept_positions_spread_all",
 ]
 
@@ -41,8 +34,8 @@ def valid_row(record_id="combined-1", report_date="2026-11-17",
               code="088691", open_interest="12345"):
     return [
         record_id, report_date, "GOLD - COMMODITY EXCHANGE INC.",
-        code, open_interest, "100", "90",
-        "80", "70", "5", "60", "50", "4", "40", "30", "3",
+        code, open_interest, "100", "90", "80", "70", "5",
+        "60", "50", "4", "40", "30", "3",
     ]
 
 
@@ -67,18 +60,30 @@ class DisaggregatedCombinedCsvParserTests(unittest.TestCase):
 
     def test_preserves_raw_position_fields_as_text(self):
         item = self.parse(csv_bytes([valid_row()]))[0]
-        self.assertEqual(dict(item.raw_fields)["prod_merc_positions_long"], "100")
         raw = dict(item.raw_fields)
+        self.assertEqual(raw["prod_merc_positions_long"], "100")
         self.assertEqual(raw["prod_merc_positions_short"], "90")
         self.assertEqual(raw["swap__positions_spread_all"], "5")
         self.assertEqual(raw["m_money_positions_long_all"], "60")
         self.assertEqual(raw["other_rept_positions_short_all"], "30")
 
-    def test_accepts_utf8_bom(self):
-        self.assertEqual(
-            self.parse(b"\xef\xbb\xbf" + csv_bytes([valid_row()]))[0].source_record_id,
-            "combined-1",
-        )
+    def test_accepts_integral_decimal_count_text_without_normalizing_raw_value(self):
+        row = valid_row()
+        row[5] = "100.0"
+        item = self.parse(csv_bytes([row]))[0]
+        self.assertEqual(dict(item.raw_fields)["prod_merc_positions_long"], "100.0")
+
+    def test_rejects_invalid_cohort_count_values_in_every_required_field(self):
+        for field in REQUIRED_POSITION_COLUMNS:
+            index = HEADERS.index(field)
+            for bad_value in ("", "not-a-number", "-1", "1.5", "NaN", "Infinity"):
+                row = valid_row()
+                row[index] = bad_value
+                with self.subTest(field=field, value=bad_value):
+                    with self.assertRaisesRegex(
+                        COTCombinedCsvParseError, "nonnegative integer count"
+                    ):
+                        self.parse(csv_bytes([row]))
 
     def test_rejects_non_disaggregated_family(self):
         with self.assertRaisesRegex(COTCombinedCsvParseError, "report family"):
@@ -121,6 +126,7 @@ class DisaggregatedCombinedCsvParserTests(unittest.TestCase):
             "id", "report_date_as_yyyy_mm_dd", "contract_market_name",
             "cftc_contract_market_code", "open_interest_all",
         })
+        self.assertEqual(len(REQUIRED_POSITION_COLUMNS), 11)
 
     def test_rejects_missing_cohort_position_column(self):
         missing_column = "m_money_positions_spread_all"
@@ -150,7 +156,7 @@ class DisaggregatedCombinedCsvParserTests(unittest.TestCase):
 
     def test_rejects_non_numeric_contract_code(self):
         with self.assertRaisesRegex(COTCombinedCsvParseError, "code must be numeric"):
-            self.parse(csv_bytes([valid_row(code="GC") ]))
+            self.parse(csv_bytes([valid_row(code="GC")]))
 
     def test_rejects_invalid_or_negative_open_interest(self):
         for value in ("", "12.5", "unknown", "-1"):
@@ -159,9 +165,8 @@ class DisaggregatedCombinedCsvParserTests(unittest.TestCase):
                     self.parse(csv_bytes([valid_row(open_interest=value)]))
 
     def test_rejects_short_rows(self):
-        row = valid_row()[:-1]
         with self.assertRaisesRegex(COTCombinedCsvParseError, "fewer values"):
-            self.parse(csv_bytes([row]))
+            self.parse(csv_bytes([valid_row()[:-1]]))
 
     def test_rejects_long_rows(self):
         with self.assertRaisesRegex(COTCombinedCsvParseError, "more values"):

@@ -5,6 +5,7 @@ source strings; parsing does not calculate positioning or grant eligibility.
 """
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal, InvalidOperation
 import csv
 import io
 
@@ -65,6 +66,26 @@ def _required_text(row, field, row_number):
     return value.strip()
 
 
+def _validate_nonnegative_integer_count(row, field, row_number):
+    """Validate a CFTC count while leaving its original CSV text untouched."""
+    value = row.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise COTCombinedCsvParseError(
+            f"row {row_number}: {field} must be a nonnegative integer count"
+        )
+    value = value.strip()
+    try:
+        numeric = Decimal(value)
+    except InvalidOperation as exc:
+        raise COTCombinedCsvParseError(
+            f"row {row_number}: {field} must be a nonnegative integer count"
+        ) from exc
+    if not numeric.is_finite() or numeric < 0 or numeric != numeric.to_integral_value():
+        raise COTCombinedCsvParseError(
+            f"row {row_number}: {field} must be a nonnegative integer count"
+        )
+
+
 def parse_disaggregated_combined_csv(
     payload: bytes,
     *,
@@ -103,7 +124,8 @@ def parse_disaggregated_combined_csv(
     missing = (REQUIRED_COLUMNS | REQUIRED_POSITION_COLUMNS).difference(headers)
     if missing:
         raise COTCombinedCsvParseError(
-            "CSV schema is missing required identifier or cohort-position columns: " + ", ".join(sorted(missing))
+            "CSV schema is missing required identifier or cohort-position columns: "
+            + ", ".join(sorted(missing))
         )
 
     candidates = []
@@ -160,6 +182,9 @@ def parse_disaggregated_combined_csv(
             raise COTCombinedCsvParseError(
                 f"row {row_number}: open interest cannot be negative"
             )
+
+        for field in REQUIRED_POSITION_COLUMNS:
+            _validate_nonnegative_integer_count(row, field, row_number)
 
         candidates.append(ParsedDisaggregatedCombinedCandidate(
             schema_id=SCHEMA_ID,
