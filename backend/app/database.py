@@ -548,6 +548,9 @@ def init_db():
         migrate_account_risk_profiles(connection)
         migrate_copy_execution_leases(connection)
 
+        from .session_calendar_registry import init_session_calendar_registry
+        init_session_calendar_registry(connection)
+
         connection.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_trades_position_group
