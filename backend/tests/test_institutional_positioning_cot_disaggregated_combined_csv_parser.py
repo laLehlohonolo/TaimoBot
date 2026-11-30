@@ -113,7 +113,7 @@ class DisaggregatedCombinedCsvParserTests(unittest.TestCase):
     def test_rejects_missing_required_column(self):
         headers = [name for name in HEADERS if name != "open_interest_all"]
         row = ["combined-1", "2026-11-17", "Gold", "088691", "100", "90"]
-        with self.assertRaisesRegex(COTCombinedCsvParseError, "missing required columns"):
+        with self.assertRaisesRegex(COTCombinedCsvParseError, "missing required identifier or cohort-position columns"):
             self.parse(csv_bytes([row], headers=headers))
 
     def test_required_columns_are_explicit(self):
