@@ -91,6 +91,9 @@ app = FastAPI(
 
 app.include_router(auth_router)
 
+from .session_calendar_registry_api import router as session_calendar_registry_router
+app.include_router(session_calendar_registry_router)
+
 # Cross-origin browser access is disabled unless exact trusted origins are configured.
 configure_cors(app, os.getenv("TAIMOBOT_CORS_ORIGINS", ""))
 
