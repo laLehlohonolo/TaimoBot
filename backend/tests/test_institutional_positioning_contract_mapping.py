@@ -97,14 +97,14 @@ class ComexContractMappingTests(unittest.TestCase):
 
     def test_evidence_requires_https(self):
         item = proposed_comex_gold_gc_mapping()
-        bad = replace(item.evidence[0], source_uri="http://example.com/source")
         with self.assertRaises(ContractMappingError):
+            bad = replace(item.evidence[0], source_uri="http://example.com/source")
             replace(item, evidence=(bad, item.evidence[1]))
 
     def test_evidence_requires_timezone_aware_observed_at(self):
         item = proposed_comex_gold_gc_mapping()
-        bad = replace(item.evidence[0], observed_at=datetime(2026, 11, 30, 12, 0))
         with self.assertRaises(ContractMappingError):
+            bad = replace(item.evidence[0], observed_at=datetime(2026, 11, 30, 12, 0))
             replace(item, evidence=(bad, item.evidence[1]))
 
     def test_approved_mapping_requires_effective_start_date(self):
