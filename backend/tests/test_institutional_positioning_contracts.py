@@ -1,6 +1,6 @@
 import unittest
 from dataclasses import replace
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from app.institutional_positioning.contracts import (
     Cohort,
@@ -198,7 +198,7 @@ class PositioningObservationContractTests(unittest.TestCase):
         result = point_in_time_eligibility(
             make_observation(),
             datetime(2026, 11, 27, 23, 0, tzinfo=timezone.utc).astimezone(
-                __import__("datetime").timezone(__import__("datetime").timedelta(hours=2))
+                timezone(timedelta(hours=2))
             ),
         )
         self.assertTrue(result.eligible)
