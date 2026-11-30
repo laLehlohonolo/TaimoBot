@@ -554,6 +554,9 @@ def init_db():
         from .institutional_positioning.raw_artifact_store import init_raw_artifact_store
         init_raw_artifact_store(connection)
 
+        from .institutional_positioning.raw_review_decisions import init_raw_cot_review_decisions
+        init_raw_cot_review_decisions(connection)
+
         connection.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_trades_position_group
