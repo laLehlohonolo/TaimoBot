@@ -17,6 +17,7 @@ class COTLegacyCsvParseError(ValueError):
     """Raised when an artifact does not match the Legacy Futures and Options Combined schema."""
 
 
+DATASET_ID = "jun7-fc8e"
 SCHEMA_ID = "CFTC_PRE_LEGACY_FUTURES_AND_OPTIONS_COMBINED_V1"
 
 REQUIRED_COLUMNS = frozenset({
