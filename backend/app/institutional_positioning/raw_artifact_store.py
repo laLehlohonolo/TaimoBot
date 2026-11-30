@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from enum import Enum
 import hashlib
 import json
+import sqlite3
 import uuid
 
 from app.institutional_positioning.raw_intake import (
@@ -128,7 +129,9 @@ def init_raw_artifact_store(connection):
 
 
 def _iso(value):
-    return value.isoformat() if value is not None else None
+    if value is None:
+        return None
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)
 
 
 def _envelope(submission):
@@ -313,5 +316,3 @@ def list_raw_artifact_revisions(connection, source_id, dataset_id, report_family
         (source_id, dataset_id, family, _iso(report_date)),
     ).fetchall()
 
-
-import sqlite3
