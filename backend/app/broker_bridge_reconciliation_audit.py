@@ -160,22 +160,23 @@ def list_events(
         raise ReconciliationAuditError("A valid operation ID is required.")
     if (before_created_at is None) != (before_event_id is None):
         raise ReconciliationAuditError("Both pagination cursor fields are required.")
-    if before_created_at is not None and (
-        not isinstance(before_created_at, str)
-        or not before_created_at
-        or len(before_created_at) != 19
-        or not isinstance(before_event_id, str)
-        or not re.fullmatch(
-            r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
-            before_event_id,
-        )
-    ):
-        raise ReconciliationAuditError("Invalid audit pagination cursor.")
-    try:
-        datetime.strptime(before_created_at, "%Y-%m-%d %H:%M:%S")
-        before_event_id = str(uuid.UUID(before_event_id))
-    except ValueError as exc:
-        raise ReconciliationAuditError("Invalid audit pagination cursor.") from exc
+    if before_created_at is not None:
+        if (
+            not isinstance(before_created_at, str)
+            or not before_created_at
+            or len(before_created_at) != 19
+            or not isinstance(before_event_id, str)
+            or not re.fullmatch(
+                r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+                before_event_id,
+            )
+        ):
+            raise ReconciliationAuditError("Invalid audit pagination cursor.")
+        try:
+            datetime.strptime(before_created_at, "%Y-%m-%d %H:%M:%S")
+            before_event_id = str(uuid.UUID(before_event_id))
+        except ValueError as exc:
+            raise ReconciliationAuditError("Invalid audit pagination cursor.") from exc
 
     with get_connection() as connection:
         if not _verified_admin(connection, actor_id):
