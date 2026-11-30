@@ -551,6 +551,9 @@ def init_db():
         from .session_calendar_registry import init_session_calendar_registry
         init_session_calendar_registry(connection)
 
+        from .institutional_positioning.raw_artifact_store import init_raw_artifact_store
+        init_raw_artifact_store(connection)
+
         connection.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_trades_position_group
