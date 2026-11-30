@@ -101,11 +101,16 @@ def parse_disaggregated_futures_only_csv(
             raise COTCsvParseError(f"row {row_number}: duplicate source record id")
         seen_ids.add(record_id)
 
-        report_date_text = _required_text(
-            row, "report_date_as_yyyy_mm_dd", row_number
-        )
+        report_date_value = row.get("report_date_as_yyyy_mm_dd")
+        if not isinstance(report_date_value, str) or not report_date_value.strip():
+            raise COTCsvParseError(
+                f"row {row_number}: report date is required"
+            )
+        report_date_text = report_date_value.strip()
         try:
-            report_date = date.fromisoformat(report_date_text[:10])
+            if len(report_date_text) != 10:
+                raise ValueError("date must contain exactly 10 characters")
+            report_date = date.fromisoformat(report_date_text)
         except ValueError as exc:
             raise COTCsvParseError(
                 f"row {row_number}: report date is not ISO YYYY-MM-DD"
