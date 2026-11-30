@@ -2,9 +2,9 @@ name: TaimoBot application checks
 
 on:
   push:
-    branches: [main, fix/session-calendar-registry-ci, feature/cot-typed-observation-contracts, feature/comex-gold-contract-mapping]
+    branches: [main, fix/session-calendar-registry-ci, feature/cot-typed-observation-contracts, feature/comex-gold-contract-mapping, feature/cot-raw-intake-quarantine]
   pull_request:
-    branches: [main, fix/session-calendar-registry-ci, feature/cot-typed-observation-contracts]
+    branches: [main, fix/session-calendar-registry-ci, feature/cot-typed-observation-contracts, feature/comex-gold-contract-mapping]
   workflow_dispatch:
 
 jobs:
@@ -67,7 +67,7 @@ jobs:
       - name: Run ten restore PID identity checks sequentially
         run: python scripts/run_restore_pid_identity.py
       - name: Run ten concurrent restore audit append checks sequentially
-        run: python scripts/run_restore_concurrent_audit.py
+        run: python scripts/run_restore_concurrent_restore_audit.py
       - name: Run ten restore audit append crash-boundary checks sequentially
         run: python scripts/run_restore_audit_append_crash_boundaries.py
       - name: Run ten restore audit fsync durability checks sequentially
