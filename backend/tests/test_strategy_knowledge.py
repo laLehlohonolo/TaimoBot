@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +14,8 @@ class StrategyKnowledgeApiTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.original_db_path = database.DB_PATH
+        self.original_admin_emails = os.environ.get("TAIMOBOT_ADMIN_EMAILS")
+        os.environ["TAIMOBOT_ADMIN_EMAILS"] = "strategy-admin@example.com"
         database.DB_PATH = Path(self.temp_dir.name) / "strategies.db"
         init_db()
         self.client = TestClient(app)
@@ -22,10 +25,17 @@ class StrategyKnowledgeApiTests(unittest.TestCase):
         self.other_token = self._register_and_login(
             "strategy-other@example.com", "StrategyOtherPassphrase2026!"
         )
+        self.admin_token = self._register_and_login(
+            "strategy-admin@example.com", "StrategyAdminPassphrase2026!"
+        )
 
     def tearDown(self):
         self.client.close()
         database.DB_PATH = self.original_db_path
+        if self.original_admin_emails is None:
+            os.environ.pop("TAIMOBOT_ADMIN_EMAILS", None)
+        else:
+            os.environ["TAIMOBOT_ADMIN_EMAILS"] = self.original_admin_emails
         self.temp_dir.cleanup()
 
     def _register_and_login(self, email, password):
@@ -45,13 +55,43 @@ class StrategyKnowledgeApiTests(unittest.TestCase):
     def headers(token):
         return {"Authorization": "Bearer " + token}
 
+    @staticmethod
+    def strategy_payload():
+        return {
+            "name": "London session pullback",
+            "category": "SESSION",
+            "description": "A proposed pullback technique awaiting controlled evaluation.",
+            "entry_logic": "Wait for a defined session trend and a confirmed pullback.",
+            "exit_logic": "Exit at the planned target or when the setup is invalidated.",
+            "risk_notes": "Validate spread, slippage and stop distance before paper testing."
+        }
+
     def test_strategy_library_requires_authentication(self):
         response = self.client.get("/strategies")
         self.assertEqual(response.status_code, 401)
 
-    def test_builtin_techniques_are_seeded_as_unvalidated_references(self):
-        response = self.client.get(
+    def test_participants_cannot_list_submit_or_read_strategy_research(self):
+        listing = self.client.get(
             "/strategies", headers=self.headers(self.user_token)
+        )
+        self.assertEqual(listing.status_code, 403)
+
+        submitted = self.client.post(
+            "/strategies",
+            headers=self.headers(self.user_token),
+            json=self.strategy_payload()
+        )
+        self.assertEqual(submitted.status_code, 403)
+
+        hidden = self.client.get(
+            "/strategies/strat_nonexistent",
+            headers=self.headers(self.user_token)
+        )
+        self.assertEqual(hidden.status_code, 403)
+
+    def test_admin_can_view_builtin_references_and_they_remain_unvalidated(self):
+        response = self.client.get(
+            "/strategies", headers=self.headers(self.admin_token)
         )
         self.assertEqual(response.status_code, 200)
         payload = response.json()
@@ -68,68 +108,70 @@ class StrategyKnowledgeApiTests(unittest.TestCase):
                 for item in payload["strategies"] if item["owner_user_id"] is None)
         )
 
-    def test_user_can_add_strategy_knowledge_but_it_remains_unvalidated(self):
+    def test_admin_can_add_research_but_it_is_not_validated_or_activated(self):
         response = self.client.post(
             "/strategies",
-            headers=self.headers(self.user_token),
-            json={
-                "name": "London session pullback",
-                "category": "SESSION",
-                "description": "A proposed pullback technique for evaluation.",
-                "entry_logic": "Wait for a defined session trend and a confirmed pullback.",
-                "exit_logic": "Exit at the planned target or when the setup is invalidated.",
-                "risk_notes": "Validate spread, slippage and stop distance before paper testing."
-            }
+            headers=self.headers(self.admin_token),
+            json=self.strategy_payload()
         )
         self.assertEqual(response.status_code, 200)
         strategy = response.json()
         self.assertEqual(strategy["evidence_status"], "UNVALIDATED")
-        self.assertEqual(strategy["provenance"], "USER_SUBMITTED")
-        self.assertEqual(strategy["owner_user_id"], self.client.get(
+        self.assertEqual(strategy["provenance"], "ADMIN_RESEARCH")
+        admin_user = self.client.get(
+            "/auth/me", headers=self.headers(self.admin_token)
+        ).json()
+        self.assertEqual(strategy["owner_user_id"], admin_user["user_id"])
+        self.assertNotIn("active", strategy)
+        self.assertNotIn("execution_enabled", strategy)
+
+        detail = self.client.get(
+            "/strategies/" + strategy["strategy_id"],
+            headers=self.headers(self.admin_token)
+        )
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json()["strategy_id"], strategy["strategy_id"])
+
+    def test_admin_library_includes_legacy_user_submissions(self):
+        owner = self.client.get(
             "/auth/me", headers=self.headers(self.user_token)
-        ).json()["user_id"])
-
-        visible = self.client.get(
-            "/strategies", headers=self.headers(self.user_token)
         ).json()
-        self.assertTrue(
-            any(item["strategy_id"] == strategy["strategy_id"]
-                for item in visible["strategies"])
-        )
+        with database.get_connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO strategy_knowledge (
+                    strategy_id, owner_user_id, name, category, description,
+                    entry_logic, exit_logic, risk_notes, provenance, evidence_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "strat_legacy_private_note", owner["user_id"],
+                    "Legacy private idea", "MOMENTUM",
+                    "A historical participant-submitted research note.",
+                    "Require a confirmed momentum shift and defined invalidation.",
+                    "Close at the predefined target or thesis invalidation.",
+                    "Keep total account risk within the hard one percent limit.",
+                    "USER_SUBMITTED", "UNVALIDATED"
+                )
+            )
 
-    def test_user_contributions_are_not_visible_to_another_user(self):
-        created = self.client.post(
-            "/strategies",
-            headers=self.headers(self.user_token),
-            json={
-                "name": "Private research idea",
-                "category": "MOMENTUM",
-                "description": "A private technique note awaiting research.",
-                "entry_logic": "Require a confirmed momentum shift and defined invalidation.",
-                "exit_logic": "Close at the predefined target or thesis invalidation.",
-                "risk_notes": "Keep total account risk within the hard one percent limit."
-            }
-        )
-        self.assertEqual(created.status_code, 200)
-        strategy_id = created.json()["strategy_id"]
-
-        other_library = self.client.get(
-            "/strategies", headers=self.headers(self.other_token)
+        admin_library = self.client.get(
+            "/strategies", headers=self.headers(self.admin_token)
         ).json()
-        self.assertFalse(
-            any(item["strategy_id"] == strategy_id
-                for item in other_library["strategies"])
+        self.assertTrue(any(
+            item["strategy_id"] == "strat_legacy_private_note"
+            for item in admin_library["strategies"]
+        ))
+        participant_access = self.client.get(
+            "/strategies/strat_legacy_private_note",
+            headers=self.headers(self.user_token)
         )
-        hidden = self.client.get(
-            "/strategies/" + strategy_id,
-            headers=self.headers(self.other_token)
-        )
-        self.assertEqual(hidden.status_code, 404)
+        self.assertEqual(participant_access.status_code, 403)
 
-    def test_invalid_strategy_payload_is_rejected(self):
+    def test_invalid_strategy_payload_is_rejected_for_admin(self):
         response = self.client.post(
             "/strategies",
-            headers=self.headers(self.user_token),
+            headers=self.headers(self.admin_token),
             json={
                 "name": "X",
                 "category": "not valid",
