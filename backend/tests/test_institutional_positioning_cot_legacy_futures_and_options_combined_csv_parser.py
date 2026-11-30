@@ -4,6 +4,7 @@ import unittest
 from app.institutional_positioning.contracts import ReportFamily, PositionScope
 from app.institutional_positioning.cot_legacy_futures_and_options_combined_csv_parser import (
     COTLegacyCsvParseError,
+    DATASET_ID,
     REQUIRED_COLUMNS,
     REQUIRED_POSITION_COLUMNS,
     SCHEMA_ID,
@@ -96,7 +97,7 @@ class LegacyFuturesAndOptionsCombinedCsvParserTests(unittest.TestCase):
                 position_scope=PositionScope.FUTURES_AND_OPTIONS_COMBINED,
             )
 
-    def test_rejects_combined_scope(self):
+    def test_rejects_futures_only_scope(self):
         with self.assertRaisesRegex(COTLegacyCsvParseError, "position scope"):
             parse_legacy_futures_and_options_combined_csv(
                 csv_bytes([valid_row()]),
@@ -133,6 +134,7 @@ class LegacyFuturesAndOptionsCombinedCsvParserTests(unittest.TestCase):
             "cftc_contract_market_code", "open_interest_all",
         })
         self.assertEqual(len(REQUIRED_POSITION_COLUMNS), 7)
+        self.assertEqual(DATASET_ID, "jun7-fc8e")
 
     def test_rejects_duplicate_headers(self):
         headers = HEADERS + ["id"]
