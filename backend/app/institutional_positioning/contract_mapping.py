@@ -5,7 +5,7 @@ It does not ingest COT data, roll futures, price contracts, create signals or
 authorize orders. Proposed mappings are not usable until two-person approval.
 """
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from enum import Enum
 from urllib.parse import urlparse
@@ -199,7 +199,7 @@ def proposed_comex_gold_gc_mapping() -> ContractIdentityMapping:
                     "https://www.cftc.gov/sites/default/files/files/dea/cotarchives/"
                     "2026/futures/other_sf090826.htm"
                 ),
-                observed_at=datetime(2026, 11, 30, 12, 0).astimezone(),
+                observed_at=datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc),
             ),
             MappingEvidence(
                 publisher="CME Group",
