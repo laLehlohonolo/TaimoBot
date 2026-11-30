@@ -46,7 +46,7 @@ class RawCotArtifactReviewApiTests(unittest.TestCase):
         database.DB_PATH = self.original_db_path
         self.temp_dir.cleanup()
 
-    def _store_artifact(self, payload, retrieved_at="2026-11-30T12:00:00+00:00"):
+    def _store_artifact(self, payload, retrieved_at="2026-11-30T12:00:00+00:00", declared_sha256=None):
         submission = RawArtifactSubmission(
             source_id="CFTC",
             dataset_id="COT_FUTURES",
@@ -59,7 +59,7 @@ class RawCotArtifactReviewApiTests(unittest.TestCase):
             source_uri="https://www.cftc.gov/example/cot.csv",
             license_notes="Public government data; source attribution retained.",
             payload=payload,
-            declared_sha256=hashlib.sha256(payload).hexdigest(),
+            declared_sha256=declared_sha256 or hashlib.sha256(payload).hexdigest(),
         )
         with database.get_connection() as connection:
             result = store_raw_artifact(connection, submission)
@@ -86,16 +86,7 @@ class RawCotArtifactReviewApiTests(unittest.TestCase):
         self.assertFalse(artifact["execution_eligible"])
 
     def test_admin_can_filter_quarantined_artifacts(self):
-        self._store_artifact(b"mismatched hash payload")
-        with database.get_connection() as connection:
-            connection.execute(
-                """
-                UPDATE raw_cot_artifact_versions
-                SET intake_status = 'QUARANTINED'
-                WHERE computed_sha256 = ?
-                """,
-                (hashlib.sha256(b"mismatched hash payload").hexdigest(),),
-            )
+        self._store_artifact(b"mismatched hash payload", declared_sha256="0" * 64)
         response = self.admin.get(
             "/admin/brain/raw-cot-artifacts?status=QUARANTINED"
         )
