@@ -194,5 +194,28 @@ class PositioningObservationContractTests(unittest.TestCase):
         self.assertEqual(result.status, EligibilityStatus.AVAILABLE)
 
 
+    def test_timezone_offsets_compare_as_the_same_instant(self):
+        result = point_in_time_eligibility(
+            make_observation(),
+            datetime(2026, 11, 27, 23, 0, tzinfo=timezone.utc).astimezone(
+                __import__("datetime").timezone(__import__("datetime").timedelta(hours=2))
+            ),
+        )
+        self.assertTrue(result.eligible)
+        self.assertEqual(result.status, EligibilityStatus.AVAILABLE)
+
+    def test_source_revision_at_decision_boundary_is_available(self):
+        boundary = datetime(2026, 11, 27, 21, 0, tzinfo=timezone.utc)
+        observation = make_observation(source_updated_at=boundary)
+        result = point_in_time_eligibility(
+            observation,
+            datetime(2026, 11, 27, 23, 0, tzinfo=timezone.utc).astimezone(
+                __import__("datetime").timezone(__import__("datetime").timedelta(hours=2))
+            ),
+        )
+        self.assertTrue(result.eligible)
+        self.assertEqual(result.status, EligibilityStatus.AVAILABLE)
+
+
 if __name__ == "__main__":
     unittest.main()
