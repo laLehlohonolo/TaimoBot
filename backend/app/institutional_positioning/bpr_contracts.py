@@ -6,7 +6,7 @@ does not infer suppressed counts, calculate positioning signals, or authorize
 analysis, backtesting, or execution.
 """
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from enum import Enum
 
@@ -79,7 +79,7 @@ class BPRSourceObservation:
             raise BPRValidationError("report_type must be a BPRReportType.")
         if not isinstance(self.bank_type, BPRBankType):
             raise BPRValidationError("bank_type must be a BPRBankType.")
-        if isinstance(self.report_date, type(None)) or not isinstance(self.report_date, date):
+        if isinstance(self.report_date, datetime) or not isinstance(self.report_date, date):
             raise BPRValidationError("report_date must be a calendar date.")
         if not isinstance(self.commodity, str) or not self.commodity.strip():
             raise BPRValidationError("commodity must be non-empty.")
