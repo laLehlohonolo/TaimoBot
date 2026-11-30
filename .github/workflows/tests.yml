@@ -2,9 +2,9 @@ name: TaimoBot application checks
 
 on:
   push:
-    branches: [main, fix/session-calendar-registry-ci, feature/cot-typed-observation-contracts, feature/comex-gold-contract-mapping, feature/cot-raw-intake-quarantine, feature/cot-raw-artifact-store, feature/admin-cot-quarantine-review, feature/cot-review-decision-ledger, feature/cot-disaggregated-csv-quarantine-parser, feature/cot-disaggregated-combined-csv-parser]
+    branches: [main, fix/session-calendar-registry-ci, feature/cot-typed-observation-contracts, feature/comex-gold-contract-mapping, feature/cot-raw-intake-quarantine, feature/cot-raw-artifact-store, feature/admin-cot-quarantine-review, feature/cot-review-decision-ledger, feature/cot-disaggregated-csv-quarantine-parser, feature/cot-disaggregated-combined-csv-parser, feature/cot-combined-cohort-columns, feature/cot-cohort-count-validation]
   pull_request:
-    branches: [main, fix/session-calendar-registry-ci, feature/cot-typed-observation-contracts, feature/comex-gold-contract-mapping, feature/cot-raw-intake-quarantine, feature/cot-raw-artifact-store, feature/admin-cot-quarantine-review, feature/cot-review-decision-ledger, feature/cot-disaggregated-csv-quarantine-parser]
+    branches: [main, fix/session-calendar-registry-ci, feature/cot-typed-observation-contracts, feature/comex-gold-contract-mapping, feature/cot-raw-intake-quarantine, feature/cot-raw-artifact-store, feature/admin-cot-quarantine-review, feature/cot-review-decision-ledger, feature/cot-disaggregated-csv-quarantine-parser, feature/cot-disaggregated-combined-csv-parser, feature/cot-combined-cohort-columns]
   workflow_dispatch:
 
 jobs:

@@ -18,6 +18,15 @@ HEADERS = [
     "open_interest_all",
     "prod_merc_positions_long",
     "prod_merc_positions_short",
+    "swap_positions_long_all",
+    "swap__positions_short_all",
+    "swap__positions_spread_all",
+    "m_money_positions_long_all",
+    "m_money_positions_short_all",
+    "m_money_positions_spread_all",
+    "other_rept_positions_long_all",
+    "other_rept_positions_short_all",
+    "other_rept_positions_spread_all",
 ]
 
 
@@ -33,6 +42,7 @@ def valid_row(record_id="combined-1", report_date="2026-11-17",
     return [
         record_id, report_date, "GOLD - COMMODITY EXCHANGE INC.",
         code, open_interest, "100", "90",
+        "80", "70", "5", "60", "50", "4", "40", "30", "3",
     ]
 
 
@@ -58,7 +68,11 @@ class DisaggregatedCombinedCsvParserTests(unittest.TestCase):
     def test_preserves_raw_position_fields_as_text(self):
         item = self.parse(csv_bytes([valid_row()]))[0]
         self.assertEqual(dict(item.raw_fields)["prod_merc_positions_long"], "100")
-        self.assertEqual(dict(item.raw_fields)["prod_merc_positions_short"], "90")
+        raw = dict(item.raw_fields)
+        self.assertEqual(raw["prod_merc_positions_short"], "90")
+        self.assertEqual(raw["swap__positions_spread_all"], "5")
+        self.assertEqual(raw["m_money_positions_long_all"], "60")
+        self.assertEqual(raw["other_rept_positions_short_all"], "30")
 
     def test_accepts_utf8_bom(self):
         self.assertEqual(
@@ -99,7 +113,7 @@ class DisaggregatedCombinedCsvParserTests(unittest.TestCase):
     def test_rejects_missing_required_column(self):
         headers = [name for name in HEADERS if name != "open_interest_all"]
         row = ["combined-1", "2026-11-17", "Gold", "088691", "100", "90"]
-        with self.assertRaisesRegex(COTCombinedCsvParseError, "missing required columns"):
+        with self.assertRaisesRegex(COTCombinedCsvParseError, "missing required identifier or cohort-position columns"):
             self.parse(csv_bytes([row], headers=headers))
 
     def test_required_columns_are_explicit(self):
@@ -107,6 +121,16 @@ class DisaggregatedCombinedCsvParserTests(unittest.TestCase):
             "id", "report_date_as_yyyy_mm_dd", "contract_market_name",
             "cftc_contract_market_code", "open_interest_all",
         })
+
+    def test_rejects_missing_cohort_position_column(self):
+        missing_column = "m_money_positions_spread_all"
+        headers = [name for name in HEADERS if name != missing_column]
+        row = [value for name, value in zip(HEADERS, valid_row())
+               if name != missing_column]
+        with self.assertRaisesRegex(
+            COTCombinedCsvParseError, "cohort-position columns"
+        ):
+            self.parse(csv_bytes([row], headers=headers))
 
     def test_rejects_duplicate_headers(self):
         headers = HEADERS + ["id"]
@@ -135,13 +159,9 @@ class DisaggregatedCombinedCsvParserTests(unittest.TestCase):
                     self.parse(csv_bytes([valid_row(open_interest=value)]))
 
     def test_rejects_short_rows(self):
-        payload = (
-            b"id,report_date_as_yyyy_mm_dd,contract_market_name,"
-            b"cftc_contract_market_code,open_interest_all\n"
-            b"combined-1,2026-11-17,Gold,088691\n"
-        )
+        row = valid_row()[:-1]
         with self.assertRaisesRegex(COTCombinedCsvParseError, "fewer values"):
-            self.parse(payload)
+            self.parse(csv_bytes([row]))
 
     def test_rejects_long_rows(self):
         with self.assertRaisesRegex(COTCombinedCsvParseError, "more values"):
@@ -152,7 +172,8 @@ class DisaggregatedCombinedCsvParserTests(unittest.TestCase):
             self.parse(csv_bytes([]))
 
     def test_rejects_blank_market_name(self):
-        row = ["combined-1", "2026-11-17", "", "088691", "10", "1", "1"]
+        row = valid_row()
+        row[2] = ""
         with self.assertRaisesRegex(COTCombinedCsvParseError, "contract_market_name"):
             self.parse(csv_bytes([row]))
 
