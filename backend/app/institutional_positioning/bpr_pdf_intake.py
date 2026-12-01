@@ -133,6 +133,7 @@ def assess_bpr_pdf_artifact(
         or not host
         or not (host == _ALLOWED_HOST or host.endswith("." + _ALLOWED_HOST))
         or port not in (None, 443)
+        or parsed.netloc.endswith(":")
         or parsed.username is not None
         or parsed.password is not None
     ):
