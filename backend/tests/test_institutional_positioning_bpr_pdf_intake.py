@@ -121,8 +121,8 @@ class BPRPDFIntakeTests(unittest.TestCase):
 
     def test_source_uri_rejects_embedded_tab_or_newline(self):
         malformed_uris = (
-            "https://www.cftc.gov/rep\\tort.pdf",
-            "https://www.cftc.gov/rep\\nort.pdf",
+            "https://www.cftc.gov/rep\tort.pdf",
+            "https://www.cftc.gov/rep\nort.pdf",
         )
         for source_uri in malformed_uris:
             with self.subTest(source_uri=source_uri):
