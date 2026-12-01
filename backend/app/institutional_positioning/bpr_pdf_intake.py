@@ -8,6 +8,7 @@ from datetime import date, datetime
 from enum import Enum
 import hashlib
 import re
+import unicodedata
 from urllib.parse import urlparse
 
 
@@ -159,7 +160,7 @@ def assess_bpr_pdf_artifact(
     if (
         not _nonempty(filename)
         or filename != filename.strip()
-        or any(ord(char) < 0x20 or ord(char) == 0x7F for char in filename)
+        or any(ord(char) < 0x20 or ord(char) == 0x7F or unicodedata.category(char) in {"Cc", "Cf"} for char in filename)
         or not filename.lower().endswith(".pdf")
         or len(filename) <= 4
         or "/" in filename
