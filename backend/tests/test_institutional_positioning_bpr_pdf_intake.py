@@ -452,5 +452,23 @@ class BPRPDFIntakeTests(unittest.TestCase):
                 self.assertNotIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
 
 
+
+    def test_source_uri_rejects_ip_literal_and_numeric_host_authorities(self):
+        malformed_uris = (
+            "https://127.0.0.1/report.pdf",
+            "https://192.0.2.1./report.pdf",
+            "https://[::1]/report.pdf",
+            "https://[2001:db8::1]/report.pdf",
+            "https://[::ffff:192.0.2.1]/report.pdf",
+            "https://[fe80::1%25eth0]/report.pdf",
+            "https://www.cftc.gov.192.0.2.1/report.pdf",
+        )
+        for source_uri in malformed_uris:
+            with self.subTest(source_uri=source_uri):
+                result = assess_bpr_pdf_artifact(submission(source_uri=source_uri))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+
 if __name__ == "__main__":
     unittest.main()
