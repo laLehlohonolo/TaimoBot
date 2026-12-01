@@ -20,15 +20,20 @@ class BPRPDFReviewDecisionRequest(BaseModel):
     rationale: str = Field(min_length=10, max_length=2000)
 
 
-def _encode_review_cursor(after, upper):
+def _encode_review_cursor(artifact_id, after, upper):
     payload = json.dumps(
-        {"after": list(after), "upper": list(upper)},
+        {
+            "version": 1,
+            "artifact_id": artifact_id,
+            "after": list(after),
+            "upper": list(upper),
+        },
         separators=(",", ":"),
     ).encode("utf-8")
     return base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
 
 
-def _decode_review_cursor(token):
+def _decode_review_cursor(token, expected_artifact_id):
     try:
         if not isinstance(token, str) or not token or len(token) > 2048:
             raise ValueError("Invalid cursor length.")
@@ -36,6 +41,14 @@ def _decode_review_cursor(token):
         payload = json.loads(base64.b64decode(
             padded.encode("ascii"), altchars=b"-_", validate=True
         ))
+        if (
+            not isinstance(payload, dict)
+            or set(payload) != {"version", "artifact_id", "after", "upper"}
+            or type(payload["version"]) is not int
+            or payload["version"] != 1
+            or payload["artifact_id"] != expected_artifact_id
+        ):
+            raise ValueError("Cursor schema or artifact binding is invalid.")
         after = payload["after"]
         upper = payload["upper"]
         if (
@@ -113,7 +126,7 @@ def list_bpr_pdf_review_decisions(
             upper = (high["created_at"], high["decision_id"]) if high else None
             after = None
         else:
-            after, upper = _decode_review_cursor(cursor)
+            after, upper = _decode_review_cursor(cursor, artifact_id)
 
         if upper is None:
             total = 0
@@ -163,7 +176,7 @@ def list_bpr_pdf_review_decisions(
     if has_more and page_rows:
         last = page_rows[-1]
         next_cursor = _encode_review_cursor(
-            (last["created_at"], last["decision_id"]), upper
+            artifact_id, (last["created_at"], last["decision_id"]), upper
         )
     return {
         "artifact_id": artifact_id,
