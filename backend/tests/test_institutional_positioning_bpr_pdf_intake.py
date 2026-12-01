@@ -423,5 +423,34 @@ class BPRPDFIntakeTests(unittest.TestCase):
                 self.assertNotIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
 
 
+    def test_source_uri_rejects_non_default_and_out_of_range_https_ports(self):
+        malformed_uris = (
+            "https://www.cftc.gov:0/report.pdf",
+            "https://www.cftc.gov:1/report.pdf",
+            "https://www.cftc.gov:442/report.pdf",
+            "https://www.cftc.gov:444/report.pdf",
+            "https://www.cftc.gov:65535/report.pdf",
+            "https://www.cftc.gov:65536/report.pdf",
+            "https://www.cftc.gov:-1/report.pdf",
+            "https://www.cftc.gov:443junk/report.pdf",
+        )
+        for source_uri in malformed_uris:
+            with self.subTest(source_uri=source_uri):
+                result = assess_bpr_pdf_artifact(submission(source_uri=source_uri))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+
+    def test_source_uri_accepts_implicit_and_explicit_default_https_port(self):
+        valid_uris = (
+            "https://www.cftc.gov/report.pdf",
+            "https://www.cftc.gov:443/report.pdf",
+        )
+        for source_uri in valid_uris:
+            with self.subTest(source_uri=source_uri):
+                result = assess_bpr_pdf_artifact(submission(source_uri=source_uri))
+                self.assertNotIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+
 if __name__ == "__main__":
     unittest.main()
