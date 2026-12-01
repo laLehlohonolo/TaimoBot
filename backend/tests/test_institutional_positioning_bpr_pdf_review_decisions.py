@@ -48,17 +48,17 @@ class BPRPDFReviewDecisionApiTests(unittest.TestCase):
         database.DB_PATH = self.original_db_path
         self.temp_dir.cleanup()
 
-    def _store_artifact(self):
+    def _store_artifact(self, report_date=date(2026, 10, 1)):
         payload = PDF
         submission = BPRPDFArtifactSubmission(
             source_id="CFTC",
             dataset_id="CFTC_BPR_MONTHLY_PDF",
-            report_date=date(2026, 10, 1),
+            report_date=report_date,
             published_at=datetime(2026, 11, 1, 9, 0, tzinfo=timezone.utc),
             retrieved_at=datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc),
             source_uri="https://www.cftc.gov/MarketReports/BankParticipationReports/index.htm",
             license_notes="Official public report; preserve source attribution.",
-            filename="bpr-october-2026.pdf",
+            filename=f"bpr-{report_date.isoformat()}.pdf",
             payload=payload,
             declared_sha256=hashlib.sha256(payload).hexdigest(),
         )
@@ -202,6 +202,32 @@ class BPRPDFReviewDecisionApiTests(unittest.TestCase):
             params={"cursor": "not-a-valid-cursor", "offset": 1},
         )
         self.assertEqual(mixed.status_code, 422)
+
+
+    def test_cursor_is_bound_to_the_artifact_and_rejects_cross_artifact_reuse(self):
+        for index in range(3):
+            response = self.admin.post(self.endpoint, json={
+                "decision": "ACKNOWLEDGED",
+                "rationale": f"Artifact-bound cursor fixture decision {index}.",
+            })
+            self.assertEqual(response.status_code, 201, response.text)
+
+        first = self.admin.get(self.endpoint, params={"limit": 1})
+        self.assertEqual(first.status_code, 200)
+        cursor = first.json()["next_cursor"]
+        self.assertIsNotNone(cursor)
+
+        other_artifact_id = self._store_artifact(date(2026, 9, 1))
+        other_endpoint = (
+            f"/admin/brain/bpr-pdf-artifacts/{other_artifact_id}/review-decisions"
+        )
+        response = self.admin.get(
+            other_endpoint, params={"limit": 1, "cursor": cursor}
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(
+            response.json()["detail"], "Invalid review-history cursor."
+        )
 
     def test_participant_cannot_append_or_read_decisions(self):
         payload = {
