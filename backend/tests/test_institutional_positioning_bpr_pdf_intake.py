@@ -171,6 +171,13 @@ class BPRPDFIntakeTests(unittest.TestCase):
         self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
         self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
 
+    def test_source_uri_rejects_literal_backslashes(self):
+        result = assess_bpr_pdf_artifact(
+            submission(source_uri="https://www.cftc.gov/reports\\\u005cmonthly.pdf")
+        )
+        self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+        self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
     def test_source_uri_rejects_nonstandard_https_port(self):
         result = assess_bpr_pdf_artifact(
             submission(source_uri="https://www.cftc.gov:444/report.pdf")
