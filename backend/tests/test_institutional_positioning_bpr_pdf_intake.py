@@ -382,5 +382,19 @@ class BPRPDFIntakeTests(unittest.TestCase):
                 self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
 
 
+    def test_source_uri_rejects_authority_host_confusion(self):
+        malformed_uris = (
+            "https://www.cftc.gov@evil.example/report.pdf",
+            "https://evil.example@www.cftc.gov/report.pdf",
+            "https://www.cftc.gov%40evil.example/report.pdf",
+            "https://www.cftc.gov%2fevil.example/report.pdf",
+        )
+        for source_uri in malformed_uris:
+            with self.subTest(source_uri=source_uri):
+                result = assess_bpr_pdf_artifact(submission(source_uri=source_uri))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+
 if __name__ == "__main__":
     unittest.main()
