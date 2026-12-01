@@ -117,6 +117,34 @@ class BPRPDFReviewApiTests(unittest.TestCase):
         self.assertFalse(body["backtest_eligible"])
         self.assertFalse(body["execution_eligible"])
 
+    def test_detail_includes_admin_review_decision_history(self):
+        decision_response = self.admin.post(
+            f"/admin/brain/bpr-pdf-artifacts/{self.artifact_id}/review-decisions",
+            json={
+                "decision": "SOURCE_CORRECTION_REQUIRED",
+                "rationale": "The publication metadata needs source confirmation.",
+            },
+        )
+        self.assertEqual(decision_response.status_code, 201)
+        response = self.admin.get(
+            f"/admin/brain/bpr-pdf-artifacts/{self.artifact_id}"
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertTrue(body["review_only"])
+        self.assertEqual(len(body["review_decisions"]), 1)
+        decision = body["review_decisions"][0]
+        self.assertEqual(decision["decision"], "SOURCE_CORRECTION_REQUIRED")
+        self.assertEqual(
+            decision["actor_email"], "bpr-admin@taimobot.local"
+        )
+        self.assertFalse(decision["analysis_eligible"])
+        self.assertFalse(decision["backtest_eligible"])
+        self.assertFalse(decision["execution_eligible"])
+        self.assertFalse(decision["release_authorized"])
+        self.assertNotIn("payload", body)
+        self.assertNotIn("payload", body["artifact"])
+
     def test_unknown_artifact_returns_404(self):
         response = self.admin.get("/admin/brain/bpr-pdf-artifacts/not-a-real-artifact")
         self.assertEqual(response.status_code, 404)
