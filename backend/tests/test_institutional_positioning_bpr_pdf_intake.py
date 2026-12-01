@@ -192,6 +192,25 @@ class BPRPDFIntakeTests(unittest.TestCase):
                 self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
                 self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
 
+    def test_source_uri_accepts_case_insensitive_https_scheme_and_hostname(self):
+        result = assess_bpr_pdf_artifact(
+            submission(source_uri="HTTPS://WWW.CFTC.GOV/report.pdf")
+        )
+        self.assertNotIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+    def test_source_uri_accepts_root_dot_on_cftc_subdomain(self):
+        result = assess_bpr_pdf_artifact(
+            submission(source_uri="https://reports.cftc.gov./report.pdf")
+        )
+        self.assertNotIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+    def test_source_uri_rejects_percent_encoded_hostname(self):
+        result = assess_bpr_pdf_artifact(
+            submission(source_uri="https://%77ww.cftc.gov/report.pdf")
+        )
+        self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+        self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
     def test_source_uri_accepts_single_dns_root_dot(self):
         result = assess_bpr_pdf_artifact(
             submission(source_uri="https://www.cftc.gov./report.pdf")
