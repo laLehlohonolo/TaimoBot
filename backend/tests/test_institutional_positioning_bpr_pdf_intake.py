@@ -470,5 +470,34 @@ class BPRPDFIntakeTests(unittest.TestCase):
                 self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
 
 
+    def test_source_uri_rejects_noncanonical_numeric_ipv4_authorities(self):
+        malformed_uris = (
+            "https://2130706433/report.pdf",
+            "https://0177.0.0.1/report.pdf",
+            "https://0x7f000001/report.pdf",
+            "https://127.1/report.pdf",
+            "https://127.0.1/report.pdf",
+            "https://0/report.pdf",
+        )
+        for source_uri in malformed_uris:
+            with self.subTest(source_uri=source_uri):
+                result = assess_bpr_pdf_artifact(submission(source_uri=source_uri))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+    def test_source_uri_rejects_ipvfuture_and_malformed_bracketed_hosts(self):
+        malformed_uris = (
+            "https://[v1.fe80::]/report.pdf",
+            "https://[vF.a:b:c]/report.pdf",
+            "https://[::ffff:192.0.2.1.]/report.pdf",
+            "https://[2001:db8::1%25]/report.pdf",
+        )
+        for source_uri in malformed_uris:
+            with self.subTest(source_uri=source_uri):
+                result = assess_bpr_pdf_artifact(submission(source_uri=source_uri))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+
 if __name__ == "__main__":
     unittest.main()
