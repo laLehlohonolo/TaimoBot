@@ -368,5 +368,19 @@ class BPRPDFIntakeTests(unittest.TestCase):
                 self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
 
 
+    def test_source_uri_rejects_encoded_or_ambiguous_userinfo_authorities(self):
+        malformed_uris = (
+            "https://user%40name@www.cftc.gov/report.pdf",
+            "https://user%3Aname@www.cftc.gov/report.pdf",
+            "https://user%40name:pass%3Aword@www.cftc.gov/report.pdf",
+            "https://user@@www.cftc.gov/report.pdf",
+        )
+        for source_uri in malformed_uris:
+            with self.subTest(source_uri=source_uri):
+                result = assess_bpr_pdf_artifact(submission(source_uri=source_uri))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+
 if __name__ == "__main__":
     unittest.main()
