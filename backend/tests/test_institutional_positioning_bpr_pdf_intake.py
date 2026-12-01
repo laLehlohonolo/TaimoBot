@@ -106,6 +106,19 @@ class BPRPDFIntakeTests(unittest.TestCase):
         result = assess_bpr_pdf_artifact(submission(source_uri="https://user:pass@www.cftc.gov/report.pdf"))
         self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
 
+    def test_source_uri_accepts_explicit_default_https_port(self):
+        result = assess_bpr_pdf_artifact(
+            submission(source_uri="https://www.cftc.gov:443/report.pdf")
+        )
+        self.assertNotIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+    def test_source_uri_rejects_nonstandard_https_port(self):
+        result = assess_bpr_pdf_artifact(
+            submission(source_uri="https://www.cftc.gov:444/report.pdf")
+        )
+        self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+        self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
 
     def test_malformed_source_authorities_are_quarantined_without_raising(self):
         malformed_uris = (
