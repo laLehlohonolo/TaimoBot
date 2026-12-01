@@ -142,6 +142,28 @@ class BPRPDFIntakeTests(unittest.TestCase):
                 self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
                 self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
 
+    def test_source_uri_rejects_malformed_percent_escapes(self):
+        malformed_uris = (
+            "https://www.cftc.gov/report%.pdf",
+            "https://www.cftc.gov/report%2.pdf",
+            "https://www.cftc.gov/report%GG.pdf",
+        )
+        for source_uri in malformed_uris:
+            with self.subTest(source_uri=source_uri):
+                result = assess_bpr_pdf_artifact(submission(source_uri=source_uri))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+    def test_source_uri_accepts_well_formed_percent_encoded_path_data(self):
+        valid_uris = (
+            "https://www.cftc.gov/report%20october.pdf",
+            "https://www.cftc.gov/report%C3%A9.pdf",
+        )
+        for source_uri in valid_uris:
+            with self.subTest(source_uri=source_uri):
+                result = assess_bpr_pdf_artifact(submission(source_uri=source_uri))
+                self.assertNotIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
     def test_source_uri_rejects_nonstandard_https_port(self):
         result = assess_bpr_pdf_artifact(
             submission(source_uri="https://www.cftc.gov:444/report.pdf")
