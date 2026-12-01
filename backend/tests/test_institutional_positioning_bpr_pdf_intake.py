@@ -198,6 +198,40 @@ class BPRPDFIntakeTests(unittest.TestCase):
         )
         self.assertNotIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
 
+    def test_source_uri_accepts_dns_label_at_63_character_limit(self):
+        label = "a" * 63
+        result = assess_bpr_pdf_artifact(
+            submission(source_uri=f"https://{label}.cftc.gov/report.pdf")
+        )
+        self.assertNotIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+    def test_source_uri_rejects_dns_label_longer_than_63_characters(self):
+        label = "a" * 64
+        result = assess_bpr_pdf_artifact(
+            submission(source_uri=f"https://{label}.cftc.gov/report.pdf")
+        )
+        self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+        self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+    def test_source_uri_accepts_hostname_at_253_character_limit(self):
+        prefix = ".".join(("a" * 63, "b" * 63, "c" * 63, "d" * 52))
+        hostname = f"{prefix}.cftc.gov"
+        self.assertEqual(len(hostname), 253)
+        result = assess_bpr_pdf_artifact(
+            submission(source_uri=f"https://{hostname}/report.pdf")
+        )
+        self.assertNotIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+    def test_source_uri_rejects_hostname_longer_than_253_characters(self):
+        prefix = ".".join(("a" * 63, "b" * 63, "c" * 63, "d" * 53))
+        hostname = f"{prefix}.cftc.gov"
+        self.assertEqual(len(hostname), 254)
+        result = assess_bpr_pdf_artifact(
+            submission(source_uri=f"https://{hostname}/report.pdf")
+        )
+        self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+        self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
     def test_source_uri_rejects_nonstandard_https_port(self):
         result = assess_bpr_pdf_artifact(
             submission(source_uri="https://www.cftc.gov:444/report.pdf")
