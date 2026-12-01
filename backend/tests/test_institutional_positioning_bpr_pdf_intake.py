@@ -328,5 +328,19 @@ class BPRPDFIntakeTests(unittest.TestCase):
         self.assertFalse(result.execution_eligible)
 
 
+    def test_source_uri_rejects_official_host_lookalikes_with_root_dot(self):
+        malformed_uris = (
+            "https://notcftc.gov./report.pdf",
+            "https://cftc.gov.evil./report.pdf",
+            "https://reports.cftc.gov.evil./report.pdf",
+            "https://cftc.gov-evil./report.pdf",
+        )
+        for source_uri in malformed_uris:
+            with self.subTest(source_uri=source_uri):
+                result = assess_bpr_pdf_artifact(submission(source_uri=source_uri))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+
 if __name__ == "__main__":
     unittest.main()
