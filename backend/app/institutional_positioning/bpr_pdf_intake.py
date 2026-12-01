@@ -107,8 +107,17 @@ def assess_bpr_pdf_artifact(
     if published_valid and retrieved_valid and submission.retrieved_at < submission.published_at:
         reasons.append(BPRPDFIntakeReason.RETRIEVED_BEFORE_PUBLICATION)
 
-    parsed = urlparse(submission.source_uri) if isinstance(submission.source_uri, str) else None
-    host = parsed.hostname.lower().rstrip(".") if parsed and parsed.hostname else ""
+    try:
+        parsed = urlparse(submission.source_uri) if isinstance(submission.source_uri, str) else None
+        host = parsed.hostname.lower().rstrip(".") if parsed and parsed.hostname else ""
+        # Accessing .port validates malformed numeric ports; urlparse/hostname
+        # can also raise ValueError for malformed bracketed IPv6 authorities.
+        if parsed is not None:
+            _ = parsed.port
+    except ValueError:
+        parsed = None
+        host = ""
+
     if (
         parsed is None
         or parsed.scheme != "https"
