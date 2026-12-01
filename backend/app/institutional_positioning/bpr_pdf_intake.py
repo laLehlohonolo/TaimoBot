@@ -16,6 +16,20 @@ _MAX_PDF_BYTES = 25 * 1024 * 1024
 _ALLOWED_HOST = "cftc.gov"
 
 
+def _normalized_dns_hostname(hostname: str) -> str | None:
+    """Return a valid ASCII DNS hostname, allowing one final root dot."""
+    if not isinstance(hostname, str) or not hostname:
+        return None
+    normalized = hostname[:-1] if hostname.endswith(".") else hostname
+    if not normalized or len(normalized) > 253:
+        return None
+    labels = normalized.split(".")
+    label_pattern = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+    if any(not label_pattern.fullmatch(label) for label in labels):
+        return None
+    return normalized.lower()
+
+
 class BPRPDFIntakeStatus(str, Enum):
     ACCEPTED_FOR_QUARANTINE = "ACCEPTED_FOR_QUARANTINE"
     QUARANTINED = "QUARANTINED"
@@ -107,9 +121,9 @@ def assess_bpr_pdf_artifact(
     if published_valid and retrieved_valid and submission.retrieved_at < submission.published_at:
         reasons.append(BPRPDFIntakeReason.RETRIEVED_BEFORE_PUBLICATION)
 
-    # A URI must be ASCII on this boundary; non-ASCII IRI characters must be
-    # percent-encoded. Reject C0 controls, spaces, DEL and non-ASCII characters
-    # before parsing so parser normalization cannot disguise malformed input.
+    # Reject parser-normalized characters before URL parsing. Non-ASCII path
+    # data must be percent-encoded; literal backslashes and malformed escapes
+    # are not accepted as URI syntax.
     raw_uri = submission.source_uri
     uri_has_forbidden_chars = (
         not isinstance(raw_uri, str)
@@ -119,19 +133,18 @@ def assess_bpr_pdf_artifact(
     )
     try:
         parsed = urlparse(raw_uri) if not uri_has_forbidden_chars else None
-        host = parsed.hostname.lower().rstrip(".") if parsed and parsed.hostname else ""
-        # Accessing .port validates malformed numeric ports. Only the default
-        # HTTPS port is permitted; arbitrary ports are not trusted source endpoints.
+        raw_host = parsed.hostname if parsed is not None else None
+        host = _normalized_dns_hostname(raw_host) if raw_host is not None else None
         port = parsed.port if parsed is not None else None
     except ValueError:
         parsed = None
-        host = ""
+        host = None
         port = None
 
     if (
         parsed is None
         or parsed.scheme != "https"
-        or not host
+        or host is None
         or not (host == _ALLOWED_HOST or host.endswith("." + _ALLOWED_HOST))
         or port not in (None, 443)
         or parsed.netloc.endswith(":")
