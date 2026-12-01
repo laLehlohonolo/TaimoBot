@@ -1,0 +1,140 @@
+import hashlib
+import unittest
+from datetime import date, datetime, timezone
+
+from app.institutional_positioning.bpr_pdf_intake import (
+    BPRPDFArtifactSubmission,
+    BPRPDFIntakeReason,
+    BPRPDFIntakeStatus,
+    assess_bpr_pdf_artifact,
+)
+
+
+PDF = b"%PDF-1.7\n% quarantined test fixture\n"
+PUBLISHED = datetime(2026, 11, 1, 9, 0, tzinfo=timezone.utc)
+RETRIEVED = datetime(2026, 11, 1, 9, 5, tzinfo=timezone.utc)
+
+
+def submission(**overrides):
+    values = {
+        "source_id": "CFTC",
+        "dataset_id": "CFTC_BPR_MONTHLY_PDF",
+        "report_date": date(2026, 10, 1),
+        "published_at": PUBLISHED,
+        "retrieved_at": RETRIEVED,
+        "source_uri": "https://www.cftc.gov/MarketReports/BankParticipationReports/index.htm",
+        "license_notes": "Official CFTC public report; retain source attribution.",
+        "filename": "bpr-october-2026.pdf",
+        "payload": PDF,
+        "declared_sha256": hashlib.sha256(PDF).hexdigest(),
+    }
+    values.update(overrides)
+    return BPRPDFArtifactSubmission(**values)
+
+
+class BPRPDFIntakeTests(unittest.TestCase):
+    def test_valid_pdf_envelope_is_accepted_for_quarantine_only(self):
+        result = assess_bpr_pdf_artifact(submission())
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.status, BPRPDFIntakeStatus.ACCEPTED_FOR_QUARANTINE)
+        self.assertEqual(result.reasons, ())
+
+    def test_original_payload_digest_is_computed(self):
+        result = assess_bpr_pdf_artifact(submission())
+        self.assertEqual(result.computed_sha256, hashlib.sha256(PDF).hexdigest())
+
+    def test_original_byte_count_is_reported(self):
+        self.assertEqual(assess_bpr_pdf_artifact(submission()).byte_count, len(PDF))
+
+    def test_payload_bytes_are_not_mutated(self):
+        original = submission()
+        before = original.payload
+        assess_bpr_pdf_artifact(original)
+        self.assertEqual(original.payload, before)
+
+    def test_empty_payload_is_quarantined(self):
+        result = assess_bpr_pdf_artifact(submission(payload=b"", declared_sha256=hashlib.sha256(b"").hexdigest()))
+        self.assertIn(BPRPDFIntakeReason.EMPTY_PAYLOAD, result.reasons)
+
+    def test_non_bytes_payload_is_quarantined(self):
+        result = assess_bpr_pdf_artifact(submission(payload="not bytes"))
+        self.assertIn(BPRPDFIntakeReason.PAYLOAD_NOT_BYTES, result.reasons)
+
+    def test_missing_pdf_signature_is_quarantined(self):
+        payload = b"not a PDF"
+        result = assess_bpr_pdf_artifact(submission(payload=payload, declared_sha256=hashlib.sha256(payload).hexdigest()))
+        self.assertIn(BPRPDFIntakeReason.PDF_SIGNATURE_MISSING, result.reasons)
+
+    def test_hash_mismatch_is_quarantined(self):
+        result = assess_bpr_pdf_artifact(submission(declared_sha256="0" * 64))
+        self.assertIn(BPRPDFIntakeReason.HASH_MISMATCH, result.reasons)
+
+    def test_malformed_hash_is_quarantined(self):
+        result = assess_bpr_pdf_artifact(submission(declared_sha256="bad"))
+        self.assertIn(BPRPDFIntakeReason.HASH_MISSING_OR_MALFORMED, result.reasons)
+
+    def test_uppercase_hash_is_accepted(self):
+        digest = hashlib.sha256(PDF).hexdigest().upper()
+        self.assertTrue(assess_bpr_pdf_artifact(submission(declared_sha256=digest)).accepted)
+
+    def test_publication_timestamp_must_be_timezone_aware(self):
+        result = assess_bpr_pdf_artifact(submission(published_at=datetime(2026, 11, 1, 9, 0)))
+        self.assertIn(BPRPDFIntakeReason.INVALID_PUBLISHED_AT, result.reasons)
+
+    def test_retrieval_timestamp_must_be_timezone_aware(self):
+        result = assess_bpr_pdf_artifact(submission(retrieved_at=datetime(2026, 11, 1, 9, 5)))
+        self.assertIn(BPRPDFIntakeReason.INVALID_RETRIEVED_AT, result.reasons)
+
+    def test_retrieval_cannot_precede_publication(self):
+        earlier = datetime(2026, 11, 1, 8, 59, tzinfo=timezone.utc)
+        result = assess_bpr_pdf_artifact(submission(retrieved_at=earlier))
+        self.assertIn(BPRPDFIntakeReason.RETRIEVED_BEFORE_PUBLICATION, result.reasons)
+
+    def test_report_date_must_be_calendar_date_not_datetime(self):
+        result = assess_bpr_pdf_artifact(submission(report_date=PUBLISHED))
+        self.assertIn(BPRPDFIntakeReason.INVALID_REPORT_DATE, result.reasons)
+
+    def test_source_uri_must_be_https(self):
+        result = assess_bpr_pdf_artifact(submission(source_uri="http://www.cftc.gov/report.pdf"))
+        self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+    def test_source_uri_must_be_official_cftc_host(self):
+        result = assess_bpr_pdf_artifact(submission(source_uri="https://cftc.gov.example.org/report.pdf"))
+        self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+    def test_source_uri_rejects_embedded_credentials(self):
+        result = assess_bpr_pdf_artifact(submission(source_uri="https://user:pass@www.cftc.gov/report.pdf"))
+        self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+    def test_filename_must_end_in_pdf(self):
+        result = assess_bpr_pdf_artifact(submission(filename="report.csv"))
+        self.assertIn(BPRPDFIntakeReason.INVALID_FILENAME, result.reasons)
+
+    def test_filename_must_not_contain_path(self):
+        result = assess_bpr_pdf_artifact(submission(filename="../report.pdf"))
+        self.assertIn(BPRPDFIntakeReason.INVALID_FILENAME, result.reasons)
+
+    def test_source_id_and_dataset_id_must_be_nonempty(self):
+        result = assess_bpr_pdf_artifact(submission(source_id=" ", dataset_id=""))
+        self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_ID, result.reasons)
+        self.assertIn(BPRPDFIntakeReason.INVALID_DATASET_ID, result.reasons)
+
+    def test_license_notes_must_be_nonempty(self):
+        result = assess_bpr_pdf_artifact(submission(license_notes=" "))
+        self.assertIn(BPRPDFIntakeReason.INVALID_LICENSE_NOTES, result.reasons)
+
+    def test_accepted_pdf_is_not_analysis_backtest_or_execution_eligible(self):
+        result = assess_bpr_pdf_artifact(submission())
+        self.assertFalse(result.analysis_eligible)
+        self.assertFalse(result.backtest_eligible)
+        self.assertFalse(result.execution_eligible)
+
+    def test_rejected_pdf_is_not_analysis_backtest_or_execution_eligible(self):
+        result = assess_bpr_pdf_artifact(submission(source_uri="file:///tmp/report.pdf"))
+        self.assertFalse(result.analysis_eligible)
+        self.assertFalse(result.backtest_eligible)
+        self.assertFalse(result.execution_eligible)
+
+
+if __name__ == "__main__":
+    unittest.main()
