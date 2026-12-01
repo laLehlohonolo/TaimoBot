@@ -260,6 +260,15 @@ class BPRPDFIntakeTests(unittest.TestCase):
         )
         self.assertNotIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
 
+    def test_source_uri_accepts_253_character_hostname_with_root_dot(self):
+        prefix = ".".join(("a" * 63, "b" * 63, "c" * 63, "d" * 52))
+        hostname = f"{prefix}.cftc.gov."
+        self.assertEqual(len(hostname), 254)
+        result = assess_bpr_pdf_artifact(
+            submission(source_uri=f"https://{hostname}/report.pdf")
+        )
+        self.assertNotIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
     def test_source_uri_rejects_hostname_longer_than_253_characters(self):
         prefix = ".".join(("a" * 63, "b" * 63, "c" * 63, "d" * 53))
         hostname = f"{prefix}.cftc.gov"
