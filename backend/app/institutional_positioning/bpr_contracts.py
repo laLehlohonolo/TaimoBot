@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from enum import Enum
+from urllib.parse import urlparse
 
 
 class BPRValidationError(ValueError):
@@ -71,7 +72,8 @@ class BPRSourceObservation:
     market_total_bank_count: int | None
     source_document_uri: str
     source_document_sha256: str
-    retrieved_at: str
+    published_at: datetime
+    retrieved_at: datetime
     schema_version: str = "CFTC_BPR_SOURCE_ROW_V1"
 
     def __post_init__(self):
@@ -107,16 +109,22 @@ class BPRSourceObservation:
             raise BPRValidationError(
                 "A suppressed category bank count must remain None and retain the disclosed market total."
             )
-        if not isinstance(self.source_document_uri, str) or not self.source_document_uri.startswith("https://"):
-            raise BPRValidationError("source_document_uri must be an HTTPS URL.")
+        if not isinstance(self.source_document_uri, str):
+            raise BPRValidationError("source_document_uri must be an absolute HTTPS URL.")
+        parsed_uri = urlparse(self.source_document_uri)
+        if parsed_uri.scheme != "https" or not parsed_uri.netloc:
+            raise BPRValidationError("source_document_uri must be an absolute HTTPS URL.")
         if not isinstance(self.source_document_sha256, str) or len(self.source_document_sha256) != 64:
             raise BPRValidationError("source_document_sha256 must be a 64-character SHA-256 digest.")
         try:
             int(self.source_document_sha256, 16)
         except ValueError:
             raise BPRValidationError("source_document_sha256 must be hexadecimal.") from None
-        if not isinstance(self.retrieved_at, str) or not self.retrieved_at.strip():
-            raise BPRValidationError("retrieved_at must preserve a non-empty timestamp string.")
+        for field_name, timestamp in (("published_at", self.published_at), ("retrieved_at", self.retrieved_at)):
+            if not isinstance(timestamp, datetime) or timestamp.tzinfo is None or timestamp.utcoffset() is None:
+                raise BPRValidationError(field_name + " must be a timezone-aware datetime.")
+        if self.retrieved_at < self.published_at:
+            raise BPRValidationError("retrieved_at cannot precede published_at.")
         if not isinstance(self.schema_version, str) or not self.schema_version.strip():
             raise BPRValidationError("schema_version must be non-empty.")
 
