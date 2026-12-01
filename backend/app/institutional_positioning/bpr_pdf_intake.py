@@ -114,6 +114,7 @@ def assess_bpr_pdf_artifact(
     uri_has_forbidden_chars = (
         not isinstance(raw_uri, str)
         or any(ord(char) <= 0x20 or ord(char) >= 0x7F for char in raw_uri)
+        or "\\" in raw_uri
         or bool(re.search(r"%(?![0-9A-Fa-f]{2})", raw_uri))
     )
     try:
