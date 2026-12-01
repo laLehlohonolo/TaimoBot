@@ -186,3 +186,5 @@ jobs:
             cat /tmp/taimobot-vite.log
             exit 1
           }
+
+# Keep push and pull-request validation enabled for PR 49.
