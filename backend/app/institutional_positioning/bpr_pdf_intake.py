@@ -110,19 +110,20 @@ def assess_bpr_pdf_artifact(
     try:
         parsed = urlparse(submission.source_uri) if isinstance(submission.source_uri, str) else None
         host = parsed.hostname.lower().rstrip(".") if parsed and parsed.hostname else ""
-        # Accessing .port validates malformed numeric ports; urlparse/hostname
-        # can also raise ValueError for malformed bracketed IPv6 authorities.
-        if parsed is not None:
-            _ = parsed.port
+        # Accessing .port validates malformed numeric ports. Only the default
+        # HTTPS port is permitted; arbitrary ports are not trusted source endpoints.
+        port = parsed.port if parsed is not None else None
     except ValueError:
         parsed = None
         host = ""
+        port = None
 
     if (
         parsed is None
         or parsed.scheme != "https"
         or not host
         or not (host == _ALLOWED_HOST or host.endswith("." + _ALLOWED_HOST))
+        or port not in (None, 443)
         or parsed.username is not None
         or parsed.password is not None
     ):
