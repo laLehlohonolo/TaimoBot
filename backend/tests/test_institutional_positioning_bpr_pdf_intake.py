@@ -555,8 +555,36 @@ class BPRPDFIntakeTests(unittest.TestCase):
                 self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
                 self.assertIn(BPRPDFIntakeReason.INVALID_FILENAME, result.reasons)
 
+    def test_filename_rejects_windows_invalid_characters(self):
+        unsafe_filenames = (
+            "report:name.pdf", "report*name.pdf", "report?name.pdf",
+            'report"name.pdf', "report<name.pdf", "report>name.pdf",
+            "report|name.pdf",
+        )
+        for filename in unsafe_filenames:
+            with self.subTest(filename=filename):
+                result = assess_bpr_pdf_artifact(submission(filename=filename))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_FILENAME, result.reasons)
+
+    def test_filename_rejects_windows_trailing_dot_or_space_in_stem(self):
+        unsafe_filenames = ("report .pdf", "report..pdf", "report. .pdf")
+        for filename in unsafe_filenames:
+            with self.subTest(filename=filename):
+                result = assess_bpr_pdf_artifact(submission(filename=filename))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_FILENAME, result.reasons)
+
+    def test_filename_rejects_reserved_names_after_windows_trimming(self):
+        unsafe_filenames = ("CON .pdf", "NUL..pdf", "COM1 .PDF", "LPT3..pdf")
+        for filename in unsafe_filenames:
+            with self.subTest(filename=filename):
+                result = assess_bpr_pdf_artifact(submission(filename=filename))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_FILENAME, result.reasons)
+
     def test_filename_accepts_non_reserved_similar_names(self):
-        valid_filenames = ("CONSOLE.pdf", "COM0.pdf", "COM10.pdf", "LPT0.pdf", "REPORT-NUL.pdf")
+        valid_filenames = ("CONSOLE.pdf", "COM0.pdf", "COM10.pdf", "LPT0.pdf", "REPORT-NUL.pdf", "report 2026.pdf")
         for filename in valid_filenames:
             with self.subTest(filename=filename):
                 result = assess_bpr_pdf_artifact(submission(filename=filename))

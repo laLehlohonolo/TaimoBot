@@ -166,6 +166,11 @@ def assess_bpr_pdf_artifact(
     if not _nonempty(submission.license_notes):
         reasons.append(BPRPDFIntakeReason.INVALID_LICENSE_NOTES)
     filename = submission.filename
+    filename_stem = (
+        filename[:-4]
+        if isinstance(filename, str) and filename.lower().endswith(".pdf")
+        else ""
+    )
     if (
         not _nonempty(filename)
         or filename != filename.strip()
@@ -174,8 +179,10 @@ def assess_bpr_pdf_artifact(
         or len(filename) <= 4
         or "/" in filename
         or "\\" in filename
+        or any(char in '< >:"|?*'.replace(" ", "") for char in filename)
         or filename in {".", ".."}
-        or filename[:-4].upper() in _WINDOWS_RESERVED_PDF_STEMS
+        or filename_stem.endswith((" ", "."))
+        or filename_stem.rstrip(" .").upper() in _WINDOWS_RESERVED_PDF_STEMS
     ):
         reasons.append(BPRPDFIntakeReason.INVALID_FILENAME)
 
