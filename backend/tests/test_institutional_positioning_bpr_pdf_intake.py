@@ -132,9 +132,9 @@ class BPRPDFIntakeTests(unittest.TestCase):
 
     def test_source_uri_rejects_non_ascii_whitespace_and_control_characters(self):
         malformed_uris = (
-            "https://www.cftc.gov/report\\u00a0.pdf",
-            "https://www.cftc.gov/report\\u0085.pdf",
-            "https://www.cftc.gov/report\\u200b.pdf",
+            "https://www.cftc.gov/report\u00a0.pdf",
+            "https://www.cftc.gov/report\u0085.pdf",
+            "https://www.cftc.gov/report\u200b.pdf",
         )
         for source_uri in malformed_uris:
             with self.subTest(source_uri=source_uri):
