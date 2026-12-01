@@ -192,6 +192,25 @@ class BPRPDFIntakeTests(unittest.TestCase):
                 self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
                 self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
 
+    def test_source_uri_rejects_hostname_suffix_lookalikes(self):
+        malformed_uris = (
+            "https://notcftc.gov/report.pdf",
+            "https://cftc.gov.evil/report.pdf",
+            "https://reports.cftc.gov.evil/report.pdf",
+            "https://cftc.gov-evil/report.pdf",
+        )
+        for source_uri in malformed_uris:
+            with self.subTest(source_uri=source_uri):
+                result = assess_bpr_pdf_artifact(submission(source_uri=source_uri))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+    def test_source_uri_accepts_official_cftc_apex_hostname(self):
+        result = assess_bpr_pdf_artifact(
+            submission(source_uri="https://cftc.gov/report.pdf")
+        )
+        self.assertNotIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
     def test_source_uri_accepts_case_insensitive_https_scheme_and_hostname(self):
         result = assess_bpr_pdf_artifact(
             submission(source_uri="HTTPS://WWW.CFTC.GOV/report.pdf")
