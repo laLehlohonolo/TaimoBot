@@ -1,5 +1,5 @@
 """Admin-only append/read endpoints for the BPR PDF review decision ledger."""
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from ..auth_routes import current_user, require_admin
@@ -45,8 +45,13 @@ def append_bpr_pdf_review_decision_route(
 @router.get(
     "/admin/brain/bpr-pdf-artifacts/{artifact_id}/review-decisions"
 )
-def list_bpr_pdf_review_decisions(artifact_id: str, user=Depends(current_user)):
-    """Return immutable administrator review history for one BPR PDF artifact."""
+def list_bpr_pdf_review_decisions(
+    artifact_id: str,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user=Depends(current_user),
+):
+    """Return a bounded page of immutable administrator review history."""
     require_admin(user)
     with get_connection() as connection:
         artifact = connection.execute(
@@ -55,6 +60,14 @@ def list_bpr_pdf_review_decisions(artifact_id: str, user=Depends(current_user)):
         ).fetchone()
         if artifact is None:
             raise HTTPException(status_code=404, detail="BPR PDF artifact not found.")
+        total = connection.execute(
+            """
+            SELECT COUNT(*) AS total
+            FROM bpr_pdf_review_decisions
+            WHERE artifact_id = ?
+            """,
+            (artifact_id,),
+        ).fetchone()["total"]
         rows = connection.execute(
             """
             SELECT decision_id, artifact_id, actor_user_id, actor_email,
@@ -62,8 +75,9 @@ def list_bpr_pdf_review_decisions(artifact_id: str, user=Depends(current_user)):
             FROM bpr_pdf_review_decisions
             WHERE artifact_id = ?
             ORDER BY created_at ASC, decision_id ASC
+            LIMIT ? OFFSET ?
             """,
-            (artifact_id,),
+            (artifact_id, limit, offset),
         ).fetchall()
     return {
         "artifact_id": artifact_id,
@@ -77,5 +91,9 @@ def list_bpr_pdf_review_decisions(artifact_id: str, user=Depends(current_user)):
             }
             for row in rows
         ],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
         "review_only": True,
+        "payloads_included": False,
     }
