@@ -525,5 +525,23 @@ class BPRPDFIntakeTests(unittest.TestCase):
                 self.assertIn(BPRPDFIntakeReason.INVALID_FILENAME, result.reasons)
 
 
+    def test_filename_rejects_unicode_control_and_format_characters(self):
+        unsafe_filenames = (
+            "report\u0085.pdf",
+            "report\u200b.pdf",
+            "report\u202e.pdf",
+            "\ufeffreport.pdf",
+        )
+        for filename in unsafe_filenames:
+            with self.subTest(filename=filename):
+                result = assess_bpr_pdf_artifact(submission(filename=filename))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_FILENAME, result.reasons)
+
+    def test_filename_preserves_legitimate_unicode_letters(self):
+        result = assess_bpr_pdf_artifact(submission(filename="BPR-Résumé-2026.pdf"))
+        self.assertNotIn(BPRPDFIntakeReason.INVALID_FILENAME, result.reasons)
+
+
 if __name__ == "__main__":
     unittest.main()
