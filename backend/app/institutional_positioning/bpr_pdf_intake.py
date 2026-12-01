@@ -107,22 +107,31 @@ def assess_bpr_pdf_artifact(
     if published_valid and retrieved_valid and submission.retrieved_at < submission.published_at:
         reasons.append(BPRPDFIntakeReason.RETRIEVED_BEFORE_PUBLICATION)
 
+    # urllib.parse strips some leading C0 controls/spaces and removes tabs/newlines
+    # during parsing. Reject these before parsing so malformed input cannot be
+    # normalized into an apparently trusted CFTC URL.
+    raw_uri = submission.source_uri
+    uri_has_forbidden_chars = (
+        not isinstance(raw_uri, str)
+        or any(ord(char) <= 0x20 or ord(char) == 0x7F for char in raw_uri)
+    )
     try:
-        parsed = urlparse(submission.source_uri) if isinstance(submission.source_uri, str) else None
+        parsed = urlparse(raw_uri) if not uri_has_forbidden_chars else None
         host = parsed.hostname.lower().rstrip(".") if parsed and parsed.hostname else ""
-        # Accessing .port validates malformed numeric ports; urlparse/hostname
-        # can also raise ValueError for malformed bracketed IPv6 authorities.
-        if parsed is not None:
-            _ = parsed.port
+        # Accessing .port validates malformed numeric ports. Only the default
+        # HTTPS port is permitted; arbitrary ports are not trusted source endpoints.
+        port = parsed.port if parsed is not None else None
     except ValueError:
         parsed = None
         host = ""
+        port = None
 
     if (
         parsed is None
         or parsed.scheme != "https"
         or not host
         or not (host == _ALLOWED_HOST or host.endswith("." + _ALLOWED_HOST))
+        or port not in (None, 443)
         or parsed.username is not None
         or parsed.password is not None
     ):
