@@ -130,6 +130,18 @@ class BPRPDFIntakeTests(unittest.TestCase):
                 self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
                 self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
 
+    def test_source_uri_rejects_non_ascii_whitespace_and_control_characters(self):
+        malformed_uris = (
+            "https://www.cftc.gov/report\u00a0.pdf",
+            "https://www.cftc.gov/report\u0085.pdf",
+            "https://www.cftc.gov/report\u200b.pdf",
+        )
+        for source_uri in malformed_uris:
+            with self.subTest(source_uri=source_uri):
+                result = assess_bpr_pdf_artifact(submission(source_uri=source_uri))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
     def test_source_uri_rejects_nonstandard_https_port(self):
         result = assess_bpr_pdf_artifact(
             submission(source_uri="https://www.cftc.gov:444/report.pdf")

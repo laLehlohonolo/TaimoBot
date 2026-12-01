@@ -107,13 +107,13 @@ def assess_bpr_pdf_artifact(
     if published_valid and retrieved_valid and submission.retrieved_at < submission.published_at:
         reasons.append(BPRPDFIntakeReason.RETRIEVED_BEFORE_PUBLICATION)
 
-    # urllib.parse strips some leading C0 controls/spaces and removes tabs/newlines
-    # during parsing. Reject these before parsing so malformed input cannot be
-    # normalized into an apparently trusted CFTC URL.
+    # A URI must be ASCII on this boundary; non-ASCII IRI characters must be
+    # percent-encoded. Reject C0 controls, spaces, DEL and non-ASCII characters
+    # before parsing so parser normalization cannot disguise malformed input.
     raw_uri = submission.source_uri
     uri_has_forbidden_chars = (
         not isinstance(raw_uri, str)
-        or any(ord(char) <= 0x20 or ord(char) == 0x7F for char in raw_uri)
+        or any(ord(char) <= 0x20 or ord(char) >= 0x7F for char in raw_uri)
     )
     try:
         parsed = urlparse(raw_uri) if not uri_has_forbidden_chars else None
