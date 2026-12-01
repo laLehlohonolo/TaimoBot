@@ -1,0 +1,165 @@
+"""Quarantined intake envelope for original monthly CFTC BPR PDF files.
+
+This boundary validates provenance and PDF container markers only. It does not
+open, parse, render, extract, OCR, interpret, or persist the document.
+"""
+from dataclasses import dataclass
+from datetime import date, datetime
+from enum import Enum
+import hashlib
+import re
+from urllib.parse import urlparse
+
+
+_SHA256 = re.compile(r"^[0-9a-fA-F]{64}$")
+_MAX_PDF_BYTES = 25 * 1024 * 1024
+_ALLOWED_HOST = "cftc.gov"
+
+
+class BPRPDFIntakeStatus(str, Enum):
+    ACCEPTED_FOR_QUARANTINE = "ACCEPTED_FOR_QUARANTINE"
+    QUARANTINED = "QUARANTINED"
+
+
+class BPRPDFIntakeReason(str, Enum):
+    INVALID_SOURCE_ID = "INVALID_SOURCE_ID"
+    INVALID_DATASET_ID = "INVALID_DATASET_ID"
+    INVALID_REPORT_DATE = "INVALID_REPORT_DATE"
+    INVALID_PUBLISHED_AT = "INVALID_PUBLISHED_AT"
+    INVALID_RETRIEVED_AT = "INVALID_RETRIEVED_AT"
+    RETRIEVED_BEFORE_PUBLICATION = "RETRIEVED_BEFORE_PUBLICATION"
+    INVALID_SOURCE_URI = "INVALID_SOURCE_URI"
+    INVALID_LICENSE_NOTES = "INVALID_LICENSE_NOTES"
+    INVALID_FILENAME = "INVALID_FILENAME"
+    PAYLOAD_NOT_BYTES = "PAYLOAD_NOT_BYTES"
+    EMPTY_PAYLOAD = "EMPTY_PAYLOAD"
+    PDF_SIGNATURE_MISSING = "PDF_SIGNATURE_MISSING"
+    PDF_TOO_LARGE = "PDF_TOO_LARGE"
+    HASH_MISSING_OR_MALFORMED = "HASH_MISSING_OR_MALFORMED"
+    HASH_MISMATCH = "HASH_MISMATCH"
+
+
+@dataclass(frozen=True)
+class BPRPDFArtifactSubmission:
+    """Original monthly BPR PDF and the provenance asserted by its adapter."""
+
+    source_id: str
+    dataset_id: str
+    report_date: date
+    published_at: datetime
+    retrieved_at: datetime
+    source_uri: str
+    license_notes: str
+    filename: str
+    payload: bytes
+    declared_sha256: str
+
+
+@dataclass(frozen=True)
+class BPRPDFIntakeDecision:
+    status: BPRPDFIntakeStatus
+    reasons: tuple[BPRPDFIntakeReason, ...]
+    computed_sha256: str | None
+    byte_count: int
+    analysis_eligible: bool = False
+    backtest_eligible: bool = False
+    execution_eligible: bool = False
+
+    @property
+    def accepted(self) -> bool:
+        return self.status is BPRPDFIntakeStatus.ACCEPTED_FOR_QUARANTINE
+
+
+def _nonempty(value) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _aware(value) -> bool:
+    return (
+        isinstance(value, datetime)
+        and value.tzinfo is not None
+        and value.utcoffset() is not None
+    )
+
+
+def assess_bpr_pdf_artifact(
+    submission: BPRPDFArtifactSubmission,
+) -> BPRPDFIntakeDecision:
+    """Validate metadata, PDF signature and digest; never inspect PDF contents."""
+    reasons: list[BPRPDFIntakeReason] = []
+
+    if not _nonempty(submission.source_id):
+        reasons.append(BPRPDFIntakeReason.INVALID_SOURCE_ID)
+    if not _nonempty(submission.dataset_id):
+        reasons.append(BPRPDFIntakeReason.INVALID_DATASET_ID)
+    if (
+        not isinstance(submission.report_date, date)
+        or isinstance(submission.report_date, datetime)
+    ):
+        reasons.append(BPRPDFIntakeReason.INVALID_REPORT_DATE)
+
+    published_valid = _aware(submission.published_at)
+    retrieved_valid = _aware(submission.retrieved_at)
+    if not published_valid:
+        reasons.append(BPRPDFIntakeReason.INVALID_PUBLISHED_AT)
+    if not retrieved_valid:
+        reasons.append(BPRPDFIntakeReason.INVALID_RETRIEVED_AT)
+    if published_valid and retrieved_valid and submission.retrieved_at < submission.published_at:
+        reasons.append(BPRPDFIntakeReason.RETRIEVED_BEFORE_PUBLICATION)
+
+    parsed = urlparse(submission.source_uri) if isinstance(submission.source_uri, str) else None
+    host = parsed.hostname.lower().rstrip(".") if parsed and parsed.hostname else ""
+    if (
+        parsed is None
+        or parsed.scheme != "https"
+        or not host
+        or not (host == _ALLOWED_HOST or host.endswith("." + _ALLOWED_HOST))
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        reasons.append(BPRPDFIntakeReason.INVALID_SOURCE_URI)
+
+    if not _nonempty(submission.license_notes):
+        reasons.append(BPRPDFIntakeReason.INVALID_LICENSE_NOTES)
+    if (
+        not _nonempty(submission.filename)
+        or not submission.filename.lower().endswith(".pdf")
+        or "/" in submission.filename
+        or "\\" in submission.filename
+        or submission.filename in {".", ".."}
+    ):
+        reasons.append(BPRPDFIntakeReason.INVALID_FILENAME)
+
+    computed_hash = None
+    byte_count = 0
+    if not isinstance(submission.payload, bytes):
+        reasons.append(BPRPDFIntakeReason.PAYLOAD_NOT_BYTES)
+    else:
+        byte_count = len(submission.payload)
+        if byte_count == 0:
+            reasons.append(BPRPDFIntakeReason.EMPTY_PAYLOAD)
+        else:
+            if not submission.payload.startswith(b"%PDF-"):
+                reasons.append(BPRPDFIntakeReason.PDF_SIGNATURE_MISSING)
+            if byte_count > _MAX_PDF_BYTES:
+                reasons.append(BPRPDFIntakeReason.PDF_TOO_LARGE)
+            computed_hash = hashlib.sha256(submission.payload).hexdigest()
+
+    if (
+        not isinstance(submission.declared_sha256, str)
+        or not _SHA256.fullmatch(submission.declared_sha256)
+    ):
+        reasons.append(BPRPDFIntakeReason.HASH_MISSING_OR_MALFORMED)
+    elif computed_hash is not None and computed_hash.lower() != submission.declared_sha256.lower():
+        reasons.append(BPRPDFIntakeReason.HASH_MISMATCH)
+
+    return BPRPDFIntakeDecision(
+        status=(
+            BPRPDFIntakeStatus.QUARANTINED
+            if reasons
+            else BPRPDFIntakeStatus.ACCEPTED_FOR_QUARANTINE
+        ),
+        reasons=tuple(reasons),
+        computed_sha256=computed_hash,
+        byte_count=byte_count,
+    )
