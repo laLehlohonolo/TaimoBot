@@ -178,6 +178,26 @@ class BPRPDFIntakeTests(unittest.TestCase):
         self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
         self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
 
+    def test_source_uri_rejects_malformed_dns_hostname_labels(self):
+        malformed_uris = (
+            "https://www..cftc.gov/report.pdf",
+            "https://-www.cftc.gov/report.pdf",
+            "https://www-.cftc.gov/report.pdf",
+            "https://www.cftc.gov../report.pdf",
+            "https://www.cftc..gov/report.pdf",
+        )
+        for source_uri in malformed_uris:
+            with self.subTest(source_uri=source_uri):
+                result = assess_bpr_pdf_artifact(submission(source_uri=source_uri))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+    def test_source_uri_accepts_single_dns_root_dot(self):
+        result = assess_bpr_pdf_artifact(
+            submission(source_uri="https://www.cftc.gov./report.pdf")
+        )
+        self.assertNotIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
     def test_source_uri_rejects_nonstandard_https_port(self):
         result = assess_bpr_pdf_artifact(
             submission(source_uri="https://www.cftc.gov:444/report.pdf")
