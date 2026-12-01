@@ -7,8 +7,8 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from .auth_routes import current_user, require_admin
-from .database import get_connection
+from ..auth_routes import current_user, require_admin
+from ..database import get_connection
 
 router = APIRouter()
 
