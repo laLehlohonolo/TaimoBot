@@ -396,5 +396,32 @@ class BPRPDFIntakeTests(unittest.TestCase):
                 self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
 
 
+    def test_source_uri_rejects_missing_or_ambiguous_scheme_authority_separators(self):
+        malformed_uris = (
+            "https:///www.cftc.gov/report.pdf",
+            "https:////www.cftc.gov/report.pdf",
+            "https:/www.cftc.gov/report.pdf",
+            "//www.cftc.gov/report.pdf",
+            "ftp://www.cftc.gov/report.pdf",
+            "http://www.cftc.gov/report.pdf",
+        )
+        for source_uri in malformed_uris:
+            with self.subTest(source_uri=source_uri):
+                result = assess_bpr_pdf_artifact(submission(source_uri=source_uri))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+
+    def test_source_uri_accepts_case_insensitive_https_scheme(self):
+        valid_uris = (
+            "HTTPS://www.cftc.gov/report.pdf",
+            "HtTpS://www.cftc.gov/report.pdf",
+        )
+        for source_uri in valid_uris:
+            with self.subTest(source_uri=source_uri):
+                result = assess_bpr_pdf_artifact(submission(source_uri=source_uri))
+                self.assertNotIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+
 if __name__ == "__main__":
     unittest.main()
