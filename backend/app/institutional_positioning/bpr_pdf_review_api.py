@@ -114,6 +114,17 @@ def get_bpr_pdf_artifact_review(artifact_id: str, user=Depends(current_user)):
             (artifact_id,),
         ).fetchall()
 
+        review_decisions = connection.execute(
+            """
+            SELECT decision_id, artifact_id, actor_user_id, actor_email,
+                   decision, rationale, created_at
+            FROM bpr_pdf_review_decisions
+            WHERE artifact_id = ?
+            ORDER BY created_at ASC, decision_id ASC
+            """,
+            (artifact_id,),
+        ).fetchall()
+
     return {
         "artifact": {
             **dict(artifact),
@@ -130,6 +141,17 @@ def get_bpr_pdf_artifact_review(artifact_id: str, user=Depends(current_user)):
             }
             for row in events
         ],
+        "review_decisions": [
+            {
+                **dict(row),
+                "analysis_eligible": False,
+                "backtest_eligible": False,
+                "execution_eligible": False,
+                "release_authorized": False,
+            }
+            for row in review_decisions
+        ],
+        "review_only": True,
         "analysis_eligible": False,
         "backtest_eligible": False,
         "execution_eligible": False,
