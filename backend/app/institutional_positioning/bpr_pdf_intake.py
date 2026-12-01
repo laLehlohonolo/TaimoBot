@@ -14,6 +14,15 @@ from urllib.parse import urlparse
 
 _SHA256 = re.compile(r"^[0-9a-fA-F]{64}$")
 _MAX_PDF_BYTES = 25 * 1024 * 1024
+_WINDOWS_RESERVED_PDF_STEMS = {"CON", "PRN", "AUX", "NUL"} | {
+    f"{prefix}{number}"
+    for prefix in ("COM", "LPT")
+    for number in range(1, 10)
+} | {
+    f"{prefix}{suffix}"
+    for prefix in ("COM", "LPT")
+    for suffix in ("¹", "²", "³")
+}
 _ALLOWED_HOST = "cftc.gov"
 
 
@@ -166,6 +175,7 @@ def assess_bpr_pdf_artifact(
         or "/" in filename
         or "\\" in filename
         or filename in {".", ".."}
+        or filename[:-4].upper() in _WINDOWS_RESERVED_PDF_STEMS
     ):
         reasons.append(BPRPDFIntakeReason.INVALID_FILENAME)
 

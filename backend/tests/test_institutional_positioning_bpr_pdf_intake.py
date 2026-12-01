@@ -543,5 +543,25 @@ class BPRPDFIntakeTests(unittest.TestCase):
         self.assertNotIn(BPRPDFIntakeReason.INVALID_FILENAME, result.reasons)
 
 
+    def test_filename_rejects_windows_reserved_device_names(self):
+        reserved_filenames = (
+            "CON.pdf", "con.PDF", "PRN.pdf", "AUX.pdf", "NUL.pdf",
+            "COM1.pdf", "COM9.pdf", "LPT1.pdf", "LPT9.pdf",
+            "COM¹.pdf", "LPT².PDF",
+        )
+        for filename in reserved_filenames:
+            with self.subTest(filename=filename):
+                result = assess_bpr_pdf_artifact(submission(filename=filename))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_FILENAME, result.reasons)
+
+    def test_filename_accepts_non_reserved_similar_names(self):
+        valid_filenames = ("CONSOLE.pdf", "COM0.pdf", "COM10.pdf", "LPT0.pdf", "REPORT-NUL.pdf")
+        for filename in valid_filenames:
+            with self.subTest(filename=filename):
+                result = assess_bpr_pdf_artifact(submission(filename=filename))
+                self.assertNotIn(BPRPDFIntakeReason.INVALID_FILENAME, result.reasons)
+
+
 if __name__ == "__main__":
     unittest.main()
