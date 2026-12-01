@@ -499,5 +499,31 @@ class BPRPDFIntakeTests(unittest.TestCase):
                 self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
 
 
+    def test_filename_rejects_unix_windows_and_unc_path_forms(self):
+        unsafe_filenames = (
+            "../report.pdf",
+            "reports/report.pdf",
+            "C:\\reports\\report.pdf",
+            "\\\\server\\share\\report.pdf",
+            "folder\\..\\report.pdf",
+        )
+        for filename in unsafe_filenames:
+            with self.subTest(filename=filename):
+                result = assess_bpr_pdf_artifact(submission(filename=filename))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_FILENAME, result.reasons)
+
+    def test_filename_extension_is_case_insensitive_and_must_be_terminal(self):
+        valid_result = assess_bpr_pdf_artifact(submission(filename="BPR-October-2026.PDF"))
+        self.assertNotIn(BPRPDFIntakeReason.INVALID_FILENAME, valid_result.reasons)
+
+        unsafe_filenames = ("report.pdf.exe", "report.pdf ", "report.csv", ".pdf", " report.pdf", "report\n.pdf", "report\x00.pdf")
+        for filename in unsafe_filenames:
+            with self.subTest(filename=filename):
+                result = assess_bpr_pdf_artifact(submission(filename=filename))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_FILENAME, result.reasons)
+
+
 if __name__ == "__main__":
     unittest.main()
