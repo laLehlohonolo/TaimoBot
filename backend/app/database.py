@@ -557,6 +557,9 @@ def init_db():
         from .institutional_positioning.bpr_pdf_artifact_store import init_bpr_pdf_artifact_store
         init_bpr_pdf_artifact_store(connection)
 
+        from .institutional_positioning.bpr_pdf_review_decisions import init_bpr_pdf_review_decisions
+        init_bpr_pdf_review_decisions(connection)
+
         from .institutional_positioning.raw_review_decisions import init_raw_cot_review_decisions
         init_raw_cot_review_decisions(connection)
 

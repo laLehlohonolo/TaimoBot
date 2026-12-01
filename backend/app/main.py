@@ -94,9 +94,11 @@ app.include_router(auth_router)
 from .session_calendar_registry_api import router as session_calendar_registry_router
 from .raw_cot_artifact_review_api import router as raw_cot_artifact_review_router
 from .institutional_positioning.bpr_pdf_review_api import router as bpr_pdf_review_router
+from .institutional_positioning.bpr_pdf_review_decision_api import router as bpr_pdf_review_decision_router
 app.include_router(session_calendar_registry_router)
 app.include_router(raw_cot_artifact_review_router)
 app.include_router(bpr_pdf_review_router)
+app.include_router(bpr_pdf_review_decision_router)
 
 # Cross-origin browser access is disabled unless exact trusted origins are configured.
 configure_cors(app, os.getenv("TAIMOBOT_CORS_ORIGINS", ""))
