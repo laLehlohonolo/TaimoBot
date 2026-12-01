@@ -98,6 +98,58 @@ class BPRPDFReviewDecisionApiTests(unittest.TestCase):
             "decision-admin@taimobot.local",
         )
 
+    def test_review_decision_history_is_bounded_and_paginates_stably(self):
+        for index in range(5):
+            response = self.admin.post(self.endpoint, json={
+                "decision": "ACKNOWLEDGED" if index % 2 == 0 else "ESCALATED",
+                "rationale": f"Recorded review disposition number {index}.",
+            })
+            self.assertEqual(response.status_code, 201, response.text)
+
+        first = self.admin.get(self.endpoint, params={"limit": 2, "offset": 0})
+        second = self.admin.get(self.endpoint, params={"limit": 2, "offset": 2})
+        last = self.admin.get(self.endpoint, params={"limit": 2, "offset": 4})
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(last.status_code, 200)
+        self.assertEqual(first.json()["total"], 5)
+        self.assertEqual(first.json()["limit"], 2)
+        self.assertEqual(first.json()["offset"], 0)
+        self.assertEqual(len(first.json()["decisions"]), 2)
+        self.assertEqual(len(second.json()["decisions"]), 2)
+        self.assertEqual(len(last.json()["decisions"]), 1)
+
+        decision_ids = [
+            item["decision_id"]
+            for page in (first, second, last)
+            for item in page.json()["decisions"]
+        ]
+        self.assertEqual(len(decision_ids), len(set(decision_ids)))
+        self.assertTrue(all(
+            item["analysis_eligible"] is False
+            and item["backtest_eligible"] is False
+            and item["execution_eligible"] is False
+            and item["release_authorized"] is False
+            for page in (first, second, last)
+            for item in page.json()["decisions"]
+        ))
+        self.assertFalse(first.json()["payloads_included"])
+
+    def test_review_decision_history_rejects_out_of_range_pagination(self):
+        self.assertEqual(
+            self.admin.get(self.endpoint, params={"limit": 0}).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.admin.get(self.endpoint, params={"limit": 201}).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.admin.get(self.endpoint, params={"offset": -1}).status_code,
+            422,
+        )
+
     def test_participant_cannot_append_or_read_decisions(self):
         payload = {
             "decision": "ACKNOWLEDGED",
