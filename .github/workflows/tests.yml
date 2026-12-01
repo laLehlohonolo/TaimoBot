@@ -2,9 +2,9 @@ name: TaimoBot application checks
 
 on:
   push:
-    branches: [main, test/restore-lock-valid-timestamps, hardening/renewable-maintenance-leases, hardening/broker-provisioning-lease-tests]
+    branches: [main, test/restore-lock-valid-timestamps, hardening/renewable-maintenance-leases, hardening/broker-provisioning-lease-tests, integration/full-audit-2026-12-01]
   pull_request:
-    branches: [main, test/restore-lock-valid-timestamps, hardening/renewable-maintenance-leases, hardening/broker-provisioning-lease-tests]
+    branches: [main, test/restore-lock-valid-timestamps, hardening/renewable-maintenance-leases, hardening/broker-provisioning-lease-tests, integration/full-audit-2026-12-01]
   workflow_dispatch:
 
 jobs:
