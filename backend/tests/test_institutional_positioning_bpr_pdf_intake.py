@@ -112,6 +112,24 @@ class BPRPDFIntakeTests(unittest.TestCase):
         )
         self.assertNotIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
 
+    def test_source_uri_rejects_leading_whitespace_before_scheme(self):
+        result = assess_bpr_pdf_artifact(
+            submission(source_uri=" https://www.cftc.gov/report.pdf")
+        )
+        self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+        self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
+    def test_source_uri_rejects_embedded_tab_or_newline(self):
+        malformed_uris = (
+            "https://www.cftc.gov/rep\\tort.pdf",
+            "https://www.cftc.gov/rep\\nort.pdf",
+        )
+        for source_uri in malformed_uris:
+            with self.subTest(source_uri=source_uri):
+                result = assess_bpr_pdf_artifact(submission(source_uri=source_uri))
+                self.assertEqual(result.status, BPRPDFIntakeStatus.QUARANTINED)
+                self.assertIn(BPRPDFIntakeReason.INVALID_SOURCE_URI, result.reasons)
+
     def test_source_uri_rejects_nonstandard_https_port(self):
         result = assess_bpr_pdf_artifact(
             submission(source_uri="https://www.cftc.gov:444/report.pdf")
