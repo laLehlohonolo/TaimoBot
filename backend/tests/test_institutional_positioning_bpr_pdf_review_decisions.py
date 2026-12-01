@@ -150,6 +150,59 @@ class BPRPDFReviewDecisionApiTests(unittest.TestCase):
             422,
         )
 
+
+    def test_cursor_pagination_excludes_decisions_appended_after_first_page(self):
+        for index in range(5):
+            response = self.admin.post(self.endpoint, json={
+                "decision": "ACKNOWLEDGED",
+                "rationale": f"Original snapshot decision number {index}.",
+            })
+            self.assertEqual(response.status_code, 201, response.text)
+
+        first = self.admin.get(self.endpoint, params={"limit": 2})
+        self.assertEqual(first.status_code, 200)
+        self.assertIsNotNone(first.json()["next_cursor"])
+
+        appended = self.admin.post(self.endpoint, json={
+            "decision": "ESCALATED",
+            "rationale": "Added after the first page snapshot was created.",
+        })
+        self.assertEqual(appended.status_code, 201)
+
+        second = self.admin.get(
+            self.endpoint,
+            params={"limit": 2, "cursor": first.json()["next_cursor"]},
+        )
+        self.assertEqual(second.status_code, 200)
+        self.assertIsNotNone(second.json()["next_cursor"])
+        third = self.admin.get(
+            self.endpoint,
+            params={"limit": 2, "cursor": second.json()["next_cursor"]},
+        )
+        self.assertEqual(third.status_code, 200)
+        self.assertIsNone(third.json()["next_cursor"])
+
+        traversed = [
+            item["decision_id"]
+            for page in (first, second, third)
+            for item in page.json()["decisions"]
+        ]
+        self.assertEqual(len(traversed), 5)
+        self.assertEqual(len(traversed), len(set(traversed)))
+        self.assertNotIn(appended.json()["decision_id"], traversed)
+        self.assertEqual(first.json()["total"], 5)
+        self.assertEqual(second.json()["total"], 5)
+        self.assertEqual(third.json()["total"], 5)
+
+    def test_cursor_pagination_rejects_invalid_or_mixed_cursor(self):
+        invalid = self.admin.get(self.endpoint, params={"cursor": "not-a-valid-cursor"})
+        self.assertEqual(invalid.status_code, 422)
+        mixed = self.admin.get(
+            self.endpoint,
+            params={"cursor": "not-a-valid-cursor", "offset": 1},
+        )
+        self.assertEqual(mixed.status_code, 422)
+
     def test_participant_cannot_append_or_read_decisions(self):
         payload = {
             "decision": "ACKNOWLEDGED",
