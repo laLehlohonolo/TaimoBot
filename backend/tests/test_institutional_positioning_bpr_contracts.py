@@ -1,5 +1,5 @@
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
 
 from app.institutional_positioning.bpr_contracts import (
     BPRBankType, BPRReportType, BPRSourceObservation, BPRValidationError,
@@ -31,7 +31,8 @@ def make_observation(**overrides):
         "market_total_bank_count": 9,
         "source_document_uri": "https://www.cftc.gov/MarketReports/BankParticipationReports/index.htm",
         "source_document_sha256": "a" * 64,
-        "retrieved_at": "2026-11-30T20:00:00+02:00",
+        "published_at": datetime(2026, 11, 3, 15, 0, tzinfo=timezone.utc),
+        "retrieved_at": datetime(2026, 11, 3, 15, 5, tzinfo=timezone.utc),
     }
     values.update(overrides)
     return BPRSourceObservation(**values)
@@ -101,6 +102,25 @@ class BPRSourceObservationTests(unittest.TestCase):
         from datetime import datetime, timezone
         with self.assertRaises(BPRValidationError):
             make_observation(report_date=datetime(2026, 11, 3, tzinfo=timezone.utc))
+
+    def test_naive_publication_timestamp_is_rejected(self):
+        with self.assertRaises(BPRValidationError):
+            make_observation(published_at=datetime(2026, 11, 3, 15, 0))
+
+    def test_naive_retrieval_timestamp_is_rejected(self):
+        with self.assertRaises(BPRValidationError):
+            make_observation(retrieved_at=datetime(2026, 11, 3, 15, 5))
+
+    def test_retrieval_before_publication_is_rejected(self):
+        with self.assertRaises(BPRValidationError):
+            make_observation(
+                published_at=datetime(2026, 11, 3, 15, 5, tzinfo=timezone.utc),
+                retrieved_at=datetime(2026, 11, 3, 15, 0, tzinfo=timezone.utc),
+            )
+
+    def test_relative_source_uri_is_rejected(self):
+        with self.assertRaises(BPRValidationError):
+            make_observation(source_document_uri="https:///missing-host")
 
     def test_metrics_are_stored_as_immutable_tuple(self):
         row = make_observation()
