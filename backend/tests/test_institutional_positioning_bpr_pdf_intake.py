@@ -517,7 +517,7 @@ class BPRPDFIntakeTests(unittest.TestCase):
         valid_result = assess_bpr_pdf_artifact(submission(filename="BPR-October-2026.PDF"))
         self.assertNotIn(BPRPDFIntakeReason.INVALID_FILENAME, valid_result.reasons)
 
-        unsafe_filenames = ("report.pdf.exe", "report.pdf ", "report.csv", ".pdf")
+        unsafe_filenames = ("report.pdf.exe", "report.pdf ", "report.csv", ".pdf", " report.pdf", "report\n.pdf", "report\x00.pdf")
         for filename in unsafe_filenames:
             with self.subTest(filename=filename):
                 result = assess_bpr_pdf_artifact(submission(filename=filename))
