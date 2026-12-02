@@ -482,6 +482,43 @@ def ensure_market_observation_schema(connection):
     )
 
 
+    connection.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS market_ingestion_sync_audit (
+            sync_id TEXT PRIMARY KEY,
+            provider_id TEXT NOT NULL CHECK (provider_id = 'deriv'),
+            symbol TEXT NOT NULL,
+            timeframe TEXT NOT NULL,
+            received_count INTEGER NOT NULL CHECK (received_count >= 0),
+            inserted_count INTEGER NOT NULL CHECK (inserted_count >= 0),
+            duplicate_count INTEGER NOT NULL CHECK (duplicate_count >= 0),
+            payload_sha256 TEXT NOT NULL CHECK (length(payload_sha256) = 64),
+            operator_user_id TEXT,
+            provenance_status TEXT NOT NULL DEFAULT 'UNVERIFIED_TRANSPORT_SOURCE'
+                CHECK (provenance_status = 'UNVERIFIED_TRANSPORT_SOURCE'),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (received_count = inserted_count + duplicate_count),
+            FOREIGN KEY (operator_user_id) REFERENCES users(user_id) ON DELETE RESTRICT
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_market_ingestion_sync_audit_recent
+            ON market_ingestion_sync_audit(created_at DESC, sync_id);
+
+        CREATE TRIGGER IF NOT EXISTS prevent_market_ingestion_sync_audit_update
+        BEFORE UPDATE ON market_ingestion_sync_audit
+        BEGIN
+            SELECT RAISE(ABORT, 'Market ingestion audit is append-only.');
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS prevent_market_ingestion_sync_audit_delete
+        BEFORE DELETE ON market_ingestion_sync_audit
+        BEGIN
+            SELECT RAISE(ABORT, 'Market ingestion audit is append-only.');
+        END;
+        """
+    )
+
+
 def ensure_strategy_lab_schema(connection):
     """Create private, administrator-governed strategy research records."""
     connection.executescript(
