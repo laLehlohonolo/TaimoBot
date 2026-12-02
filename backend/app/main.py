@@ -1599,7 +1599,7 @@ async def trigger_deriv_market_sync(request: DerivMarketSyncRequest, user=Depend
         )
         # Do not hold a SQLite connection while waiting on the external WebSocket.
         with get_connection() as connection:
-            observations = client.persist_candles(connection, candles)
+            observations = client.persist_candles(connection, candles, operator_user_id=user["user_id"])
         result = {
             "provider": "Deriv",
             "symbol": instrument["symbol"],
@@ -1626,6 +1626,37 @@ async def trigger_deriv_market_sync(request: DerivMarketSyncRequest, user=Depend
         "read_only": True,
         "execution_triggered": False,
         "signals_generated": False,
+    }
+
+
+@app.get("/admin/market-observations/sync-audit")
+def list_market_ingestion_sync_audit(
+    limit: int = 100,
+    user=Depends(current_user),
+):
+    """Admin-only immutable history of Deriv market ingestion batches."""
+    require_admin(user)
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+        raise HTTPException(status_code=400, detail="limit must be an integer between 1 and 500.")
+    with get_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT sync_id, provider_id, symbol, timeframe,
+                   received_count, inserted_count, duplicate_count,
+                   payload_sha256, operator_user_id, provenance_status, created_at
+            FROM market_ingestion_sync_audit
+            ORDER BY created_at DESC, sync_id DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+    return {
+        "syncs": [dict(row) for row in rows],
+        "count": len(rows),
+        "read_only": True,
+        "payload_digest_is_not_provider_authentication": True,
+        "backtest_eligible": False,
+        "execution_triggered": False,
     }
 
 
