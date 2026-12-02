@@ -4,8 +4,10 @@ Only active-symbol discovery and historical candle requests are permitted here.
 There are deliberately no authorization, proposal, buy, sell, or trading methods.
 """
 import asyncio
+import hashlib
 import json
 import math
+from uuid import uuid4
 from datetime import datetime
 
 import websockets
@@ -232,19 +234,54 @@ class DerivPublicMarketDataClient:
             raise ValueError("Deriv does not currently report this symbol as active.")
         return await self.fetch_candles(normalized_symbol, timeframe, count=count)
 
-    def persist_candles(self, connection, candles):
-        """Persist a fully collected candle batch atomically using a short DB transaction."""
+    def persist_candles(self, connection, candles, operator_user_id=None):
+        """Atomically persist candles and an immutable digest-backed sync audit row."""
         if not isinstance(candles, list):
             raise ValueError("candles must be a list of normalized observations.")
+        if operator_user_id is not None and (
+            not isinstance(operator_user_id, str) or not operator_user_id.strip()
+        ):
+            raise ValueError("operator_user_id must be a non-empty user identifier.")
+        # Hash the complete normalized batch in deterministic order. This is an
+        # integrity fingerprint, not proof that the upstream provider is truthful.
+        canonical = json.dumps(
+            candles, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+        ).encode("utf-8")
+        payload_digest = hashlib.sha256(canonical).hexdigest()
+        sync_id = "deriv_sync_" + uuid4().hex
         connection.execute("SAVEPOINT deriv_market_sync")
         try:
             results = [save_market_observation(connection, candle) for candle in candles]
+            inserted_count = sum(1 for item in results if item["inserted"])
+            duplicate_count = len(results) - inserted_count
+            symbols = {item["symbol"] for item in results}
+            timeframes = {item["timeframe"] for item in results}
+            if len(symbols) > 1 or len(timeframes) > 1:
+                raise ValueError("A market sync batch must contain one symbol and timeframe.")
+            if results:
+                symbol = next(iter(symbols))
+                timeframe = next(iter(timeframes))
+            else:
+                raise ValueError("An empty market sync batch cannot be audited or persisted.")
+            connection.execute(
+                """
+                INSERT INTO market_ingestion_sync_audit (
+                    sync_id, provider_id, symbol, timeframe,
+                    received_count, inserted_count, duplicate_count,
+                    payload_sha256, operator_user_id
+                ) VALUES (?, 'deriv', ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    sync_id, symbol, timeframe, len(results), inserted_count,
+                    duplicate_count, payload_digest, operator_user_id,
+                ),
+            )
             connection.execute("RELEASE SAVEPOINT deriv_market_sync")
         except Exception:
             connection.execute("ROLLBACK TO SAVEPOINT deriv_market_sync")
             connection.execute("RELEASE SAVEPOINT deriv_market_sync")
             raise
-        return results
+        return [{**item, "sync_audit_id": sync_id} for item in results]
 
     async def discover_and_store_candles(self, connection, symbol, timeframe, count=100):
         """Compatibility helper; production routes should collect before opening the DB."""
