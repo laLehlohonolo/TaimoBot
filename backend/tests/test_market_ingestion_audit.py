@@ -1,0 +1,130 @@
+import hashlib
+import json
+import sqlite3
+import unittest
+
+from app.database import ensure_market_observation_schema
+from app.deriv_public_client import DerivPublicMarketDataClient
+
+
+class MarketIngestionAuditTests(unittest.TestCase):
+    def setUp(self):
+        self.connection = sqlite3.connect(":memory:")
+        self.connection.row_factory = sqlite3.Row
+        ensure_market_observation_schema(self.connection)
+
+    def tearDown(self):
+        self.connection.close()
+
+    def candles(self):
+        return [
+            {
+                "symbol": "1HZ100V",
+                "timeframe": "M1",
+                "timestamp": "2026-11-21T12:00:00+00:00",
+                "open": 100,
+                "high": 102,
+                "low": 99,
+                "close": 101,
+                "volume": 0,
+                "source": "deriv",
+            },
+            {
+                "symbol": "1HZ100V",
+                "timeframe": "M1",
+                "timestamp": "2026-11-21T12:01:00+00:00",
+                "open": 101,
+                "high": 103,
+                "low": 100,
+                "close": 102,
+                "volume": 0,
+                "source": "deriv",
+            },
+        ]
+
+    def test_persist_writes_atomic_digest_audit_and_returns_sync_id(self):
+        candles = self.candles()
+        results = DerivPublicMarketDataClient().persist_candles(
+            self.connection, candles, operator_user_id=None
+        )
+        self.connection.commit()
+
+        self.assertEqual(len(results), 2)
+        self.assertTrue(all(item["inserted"] for item in results))
+        self.assertEqual(results[0]["sync_audit_id"], results[1]["sync_audit_id"])
+        row = self.connection.execute(
+            "SELECT * FROM market_ingestion_sync_audit"
+        ).fetchone()
+        expected = hashlib.sha256(
+            json.dumps(candles, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+        ).hexdigest()
+        self.assertEqual(row["sync_id"], results[0]["sync_audit_id"])
+        self.assertEqual(row["provider_id"], "deriv")
+        self.assertEqual(row["symbol"], "1HZ100V")
+        self.assertEqual(row["timeframe"], "M1")
+        self.assertEqual(row["received_count"], 2)
+        self.assertEqual(row["inserted_count"], 2)
+        self.assertEqual(row["duplicate_count"], 0)
+        self.assertEqual(row["payload_sha256"], expected)
+        self.assertEqual(row["provenance_status"], "UNVERIFIED_TRANSPORT_SOURCE")
+        self.assertIsNone(row["operator_user_id"])
+
+    def test_duplicate_batch_is_audited_without_claiming_new_inserts(self):
+        client = DerivPublicMarketDataClient()
+        candles = self.candles()
+        client.persist_candles(self.connection, candles)
+        second = client.persist_candles(self.connection, candles)
+        self.connection.commit()
+
+        self.assertTrue(all(not item["inserted"] for item in second))
+        self.assertEqual(len({item["sync_audit_id"] for item in second}), 1)
+        rows = self.connection.execute(
+            "SELECT received_count, inserted_count, duplicate_count FROM market_ingestion_sync_audit ORDER BY created_at, sync_id"
+        ).fetchall()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(tuple(rows[1]), (2, 0, 2))
+
+    def test_mixed_symbol_or_timeframe_batch_rolls_back_observations_and_audit(self):
+        candles = self.candles()
+        candles[1]["symbol"] = "1HZ10V"
+        with self.assertRaisesRegex(ValueError, "one symbol and timeframe"):
+            DerivPublicMarketDataClient().persist_candles(self.connection, candles)
+        self.assertEqual(
+            self.connection.execute("SELECT COUNT(*) FROM market_observations").fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.connection.execute("SELECT COUNT(*) FROM market_ingestion_sync_audit").fetchone()[0],
+            0,
+        )
+
+    def test_empty_batch_and_invalid_operator_are_rejected(self):
+        client = DerivPublicMarketDataClient()
+        with self.assertRaisesRegex(ValueError, "empty market sync"):
+            client.persist_candles(self.connection, [])
+        with self.assertRaisesRegex(ValueError, "operator_user_id"):
+            client.persist_candles(self.connection, self.candles(), operator_user_id="  ")
+        self.assertEqual(
+            self.connection.execute("SELECT COUNT(*) FROM market_ingestion_sync_audit").fetchone()[0],
+            0,
+        )
+
+    def test_audit_ledger_is_append_only_at_database_level(self):
+        result = DerivPublicMarketDataClient().persist_candles(
+            self.connection, self.candles()
+        )
+        sync_id = result[0]["sync_audit_id"]
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "append-only"):
+            self.connection.execute(
+                "UPDATE market_ingestion_sync_audit SET inserted_count = 0 WHERE sync_id = ?",
+                (sync_id,),
+            )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "append-only"):
+            self.connection.execute(
+                "DELETE FROM market_ingestion_sync_audit WHERE sync_id = ?",
+                (sync_id,),
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
