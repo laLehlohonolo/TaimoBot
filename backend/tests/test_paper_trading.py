@@ -3156,7 +3156,7 @@ if __name__ == "__main__":
                 "rationale": "The hypothesis lacks sufficient evidence and is rejected.",
             },
         )
-        self.assertEqual(decision.status_code, 200)
+        self.assertEqual(decision.status_code, 201)
         trade_response = self.client.post(
             "/trades",
             json={
