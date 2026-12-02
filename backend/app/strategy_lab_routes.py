@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from .auth_routes import current_user, require_admin
 from .database import get_connection
+from .market_observation_store import inspect_market_observation_coverage
 
 router = APIRouter(
     prefix="/admin/brain/strategy-candidates",
@@ -349,6 +350,136 @@ def _performance_metrics(trades):
             "Descriptive closed-paper-trade metrics only; drawdown is trade-close "
             "sequence drawdown, not intratrade or mark-to-market drawdown."
         ),
+    }
+
+
+@router.get("/{candidate_id}/market-data-readiness")
+def candidate_market_data_readiness(candidate_id: str, user=Depends(current_user)):
+    """Inspect candidate market-data coverage without asserting source trust or backtest readiness."""
+    require_admin(user)
+    with get_connection() as connection:
+        candidate_row = connection.execute(
+            "SELECT candidate_id, name, instruments_json, timeframes_json "
+            "FROM brain_strategy_candidates WHERE candidate_id = ?",
+            (candidate_id,),
+        ).fetchone()
+        if candidate_row is None:
+            raise HTTPException(status_code=404, detail="Strategy candidate not found.")
+        candidate = _candidate_dict(candidate_row)
+        segments = []
+        for symbol in candidate["instruments"]:
+            for timeframe in candidate["timeframes"]:
+                try:
+                    coverage = inspect_market_observation_coverage(
+                        connection, symbol, timeframe
+                    )
+                except ValueError as exc:
+                    segments.append({
+                        "symbol": symbol,
+                        "timeframe": timeframe,
+                        "status": "UNSUPPORTED_OR_INVALID",
+                        "reason": str(exc),
+                        "backtest_input_ready": False,
+                        "walk_forward_ready": False,
+                    })
+                    continue
+
+                checkpoint_row = connection.execute(
+                    """
+                    SELECT status, earliest_observed_at, latest_observed_at,
+                           batches_completed, last_error
+                    FROM market_backfill_checkpoints
+                    WHERE symbol = ? AND timeframe = ?
+                    """,
+                    (coverage["symbol"], timeframe),
+                ).fetchone()
+                provenance_rows = connection.execute(
+                    """
+                    SELECT provenance_status, COUNT(*) AS count
+                    FROM market_observations
+                    WHERE symbol = ? AND timeframe = ?
+                    GROUP BY provenance_status
+                    """,
+                    (coverage["symbol"], timeframe),
+                ).fetchall()
+                provenance_counts = {
+                    row["provenance_status"]: row["count"]
+                    for row in provenance_rows
+                }
+                source_reports = coverage["sources"]
+                has_observations = bool(source_reports)
+                all_sources_measurable = bool(source_reports) and all(
+                    item["coverage_status"] == "MEASURABLE"
+                    for item in source_reports
+                )
+                no_missing_candles = all(
+                    item["missing_candle_count"] == 0
+                    for item in source_reports
+                    if item["coverage_status"] == "MEASURABLE"
+                ) and all_sources_measurable
+                provenance_verified = bool(source_reports) and all(
+                    item["provenance_verified"] is True
+                    for item in source_reports
+                )
+                session_calendar_applied = coverage["session_calendar_applied"] is True
+                reasons = []
+                if not has_observations:
+                    reasons.append("NO_MARKET_OBSERVATIONS")
+                if not all_sources_measurable:
+                    reasons.append("INSUFFICIENT_OR_UNMEASURABLE_COVERAGE")
+                if has_observations and not no_missing_candles:
+                    reasons.append("MISSING_CANDLES_OR_COVERAGE_GAPS")
+                if not provenance_verified:
+                    reasons.append("SOURCE_PROVENANCE_UNVERIFIED")
+                if not session_calendar_applied:
+                    reasons.append("INSTRUMENT_SESSION_CALENDAR_NOT_APPLIED")
+                checkpoint = dict(checkpoint_row) if checkpoint_row else None
+                if checkpoint and checkpoint["status"] in ("GAP_REVIEW", "FAILED"):
+                    reasons.append("BACKFILL_REQUIRES_REVIEW")
+                segments.append({
+                    "symbol": coverage["symbol"],
+                    "timeframe": timeframe,
+                    "status": "BLOCKED" if reasons else "REVIEW_REQUIRED",
+                    "source_coverage": source_reports,
+                    "provenance_counts": provenance_counts,
+                    "provenance_verified": provenance_verified,
+                    "session_calendar_applied": session_calendar_applied,
+                    "backfill_checkpoint": checkpoint,
+                    "reasons": reasons,
+                    "backtest_input_ready": False,
+                    "walk_forward_ready": False,
+                })
+
+    return {
+        "candidate": {
+            "candidate_id": candidate["candidate_id"],
+            "name": candidate["name"],
+            "instruments": candidate["instruments"],
+            "timeframes": candidate["timeframes"],
+        },
+        "market_data_segments": segments,
+        "readiness_summary": {
+            "segment_count": len(segments),
+            "backtest_ready_segment_count": 0,
+            "walk_forward_ready_segment_count": 0,
+            "source_provenance_verified": False,
+            "session_adjusted_coverage_verified": False,
+        },
+        "policy": {
+            "provider_source_identity_must_be_independently_verified": True,
+            "symbol_mapping_and_contract_specifications_must_be_verified": True,
+            "instrument_session_calendars_required": True,
+            "continuous_time_coverage_is_not_session_adjusted_coverage": True,
+            "walk_forward_and_out_of_sample_splits_must_be_time_ordered": True,
+            "future_observations_and_lookahead_must_be_excluded": True,
+            "corporate_actions_and_roll_adjustments_required_where_applicable": True,
+            "readiness_endpoint_never_authorizes_backtests_or_execution": True,
+        },
+        "read_only": True,
+        "backtests_run": False,
+        "signals_generated": False,
+        "orders_created": False,
+        "strategy_promoted": False,
     }
 
 
