@@ -314,7 +314,8 @@ def open_paper_trade(
     position_group_id=None,
     copy_source_trade_id=None,
     copy_relationship_id=None,
-    copy_execution_token=None
+    copy_execution_token=None,
+    strategy_candidate_id=None
 ):
     """
     Open a paper trade using the account's assigned risk profile.
@@ -377,6 +378,11 @@ def open_paper_trade(
     elif copy_execution_token is not None:
         raise ValueError("Copy execution lease token requires a copy source and relationship.")
 
+    if strategy_candidate_id is not None:
+        strategy_candidate_id = str(strategy_candidate_id).strip()
+        if not strategy_candidate_id:
+            raise ValueError("Strategy candidate ID cannot be empty.")
+
     with transaction() as connection:
         # Check safety after acquiring the write lock so the maintenance or
         # emergency-stop state is revalidated at the order's commit boundary.
@@ -411,6 +417,28 @@ def open_paper_trade(
                     "copy relationship must remain active, and the current "
                     "execution lease token must remain valid through execution."
                 )
+
+        if copy_source_trade_id is not None:
+            source_candidate = connection.execute(
+                "SELECT strategy_candidate_id FROM trades WHERE trade_id = ?",
+                (copy_source_trade_id,),
+            ).fetchone()
+            if source_candidate is None:
+                raise ValueError("Copy source trade not found.")
+            inherited_candidate_id = source_candidate["strategy_candidate_id"]
+            if strategy_candidate_id not in (None, inherited_candidate_id):
+                raise ValueError("Copied trade must inherit its source strategy candidate.")
+            strategy_candidate_id = inherited_candidate_id
+
+        if strategy_candidate_id is not None:
+            candidate = connection.execute(
+                "SELECT status FROM brain_strategy_candidates WHERE candidate_id = ?",
+                (strategy_candidate_id,),
+            ).fetchone()
+            if candidate is None:
+                raise ValueError("Strategy candidate not found.")
+            if candidate["status"] == "REJECTED":
+                raise ValueError("Rejected strategy candidates cannot be used for paper trades.")
 
         duplicate = connection.execute(
             """
@@ -552,11 +580,12 @@ def open_paper_trade(
                 risk_amount,
                 opened_at,
                 position_group_id,
-                copied_from_trade_id
+                copied_from_trade_id,
+                strategy_candidate_id
             )
             VALUES (
                 ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                'OPEN', ?, CURRENT_TIMESTAMP, ?, ?
+                'OPEN', ?, CURRENT_TIMESTAMP, ?, ?, ?
             )
             """,
             (
@@ -571,7 +600,8 @@ def open_paper_trade(
                 target,
                 risk["risk_amount"],
                 position_group_id,
-                copy_source_trade_id
+                copy_source_trade_id,
+                strategy_candidate_id
             )
         )
 
