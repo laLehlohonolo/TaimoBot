@@ -3118,15 +3118,24 @@ class PaperTradingTests(unittest.TestCase):
         self.assertEqual(report_response.status_code, 200)
         report = report_response.json()
         self.assertEqual(report["candidate"]["candidate_id"], candidate_id)
-        self.assertEqual(len(report["paper_performance_by_currency"]), 1)
-        currency_report = report["paper_performance_by_currency"][0]
+        self.assertEqual(len(report["paper_performance_by_currency_and_symbol"]), 1)
+        currency_report = report["paper_performance_by_currency_and_symbol"][0]
         self.assertEqual(currency_report["currency"], "ZAR")
-        self.assertEqual(currency_report["trade_count"], 1)
+        self.assertEqual(currency_report["symbol"], "XAUUSD")
         self.assertEqual(currency_report["closed_trade_count"], 1)
-        self.assertEqual(currency_report["source_trade_count"], 1)
+        self.assertEqual(currency_report["winning_trade_count"], 1)
+        self.assertEqual(currency_report["win_rate"], 1.0)
+        self.assertEqual(currency_report["net_expectancy_per_trade"], 50.0)
+        self.assertEqual(currency_report["net_realized_pnl"], 50.0)
+        self.assertFalse(currency_report["evidence_gates"]["minimum_sample_met"])
+        self.assertFalse(currency_report["evidence_gates"]["actual_cost_coverage_met"])
+        self.assertFalse(currency_report["evidence_gates"]["descriptive_evidence_ready"])
+        self.assertFalse(currency_report["evidence_gates"]["promotion_or_execution_authorized"])
+        self.assertEqual(report["evaluation_policy"]["minimum_closed_trades_per_currency_and_symbol"], 30)
         self.assertFalse(report["performance_is_complete"])
         self.assertTrue(report["read_only"])
         self.assertFalse(report["orders_created"])
+        self.assertFalse(report["strategy_promoted"])
 
     def test_rejected_candidate_cannot_be_attached_to_new_paper_trade(self):
         candidate_response = self.client.post(

@@ -313,9 +313,48 @@ def research_readiness_snapshot(user=Depends(current_user)):
 
 
 
+def _performance_metrics(trades):
+    """Calculate descriptive metrics from closed, attributed paper trades only."""
+    values = [float(row["realized_pnl"] or 0) for row in trades]
+    count = len(values)
+    wins = [value for value in values if value > 0]
+    losses = [value for value in values if value < 0]
+    gross_profit = sum(wins)
+    gross_loss = abs(sum(losses))
+    equity = 0.0
+    peak = 0.0
+    max_drawdown = 0.0
+    for value in values:
+        equity += value
+        peak = max(peak, equity)
+        max_drawdown = max(max_drawdown, peak - equity)
+    actual_cost_count = sum(
+        1 for row in trades if row["cost_provenance_status"] == "ACTUAL"
+    )
+    return {
+        "closed_trade_count": count,
+        "winning_trade_count": len(wins),
+        "losing_trade_count": len(losses),
+        "breakeven_trade_count": count - len(wins) - len(losses),
+        "win_rate": round(len(wins) / count, 6) if count else None,
+        "net_expectancy_per_trade": round(sum(values) / count, 6) if count else None,
+        "profit_factor": round(gross_profit / gross_loss, 6) if gross_loss else (
+            None if not gross_profit else "UNDEFINED_NO_LOSSES"
+        ),
+        "max_closed_trade_drawdown": round(max_drawdown, 6),
+        "net_realized_pnl": round(sum(values), 6),
+        "actual_cost_trade_count": actual_cost_count,
+        "actual_cost_coverage": round(actual_cost_count / count, 6) if count else 0,
+        "metrics_note": (
+            "Descriptive closed-paper-trade metrics only; drawdown is trade-close "
+            "sequence drawdown, not intratrade or mark-to-market drawdown."
+        ),
+    }
+
+
 @router.get("/{candidate_id}/performance")
 def candidate_paper_performance(candidate_id: str, user=Depends(current_user)):
-    """Read-only paper-trade attribution; currency results remain separated."""
+    """Read-only paper-trade attribution and evidence gates; never promotes a candidate."""
     require_admin(user)
     with get_connection() as connection:
         candidate = connection.execute(
@@ -328,22 +367,22 @@ def candidate_paper_performance(candidate_id: str, user=Depends(current_user)):
             """
             SELECT
                 COALESCE(pa.settlement_currency, 'UNKNOWN') AS currency,
-                COUNT(*) AS trade_count,
-                SUM(CASE WHEN t.status = 'OPEN' THEN 1 ELSE 0 END) AS open_trade_count,
-                SUM(CASE WHEN t.status = 'CLOSED' THEN 1 ELSE 0 END) AS closed_trade_count,
-                COALESCE(SUM(CASE WHEN t.status = 'CLOSED' THEN t.realized_pnl ELSE 0 END), 0) AS net_realized_pnl,
-                COALESCE(SUM(CASE WHEN t.status = 'CLOSED' THEN t.gross_realized_pnl ELSE 0 END), 0) AS gross_realized_pnl,
-                COALESCE(SUM(CASE WHEN t.status = 'CLOSED' THEN
-                    t.spread_cost + t.commission_cost + t.swap_cost + t.other_costs
-                    ELSE 0 END), 0) AS recorded_close_costs,
-                SUM(CASE WHEN t.cost_provenance_status <> 'ACTUAL' THEN 1 ELSE 0 END) AS trades_without_actual_costs,
-                SUM(CASE WHEN t.copied_from_trade_id IS NULL THEN 1 ELSE 0 END) AS source_trade_count,
-                SUM(CASE WHEN t.copied_from_trade_id IS NOT NULL THEN 1 ELSE 0 END) AS copied_trade_count
+                t.symbol,
+                t.trade_id,
+                t.status,
+                t.closed_at,
+                t.realized_pnl,
+                t.gross_realized_pnl,
+                t.spread_cost,
+                t.commission_cost,
+                t.swap_cost,
+                t.other_costs,
+                t.cost_provenance_status,
+                t.copied_from_trade_id
             FROM trades AS t
             JOIN paper_accounts AS pa ON pa.account_id = t.account_id
             WHERE t.strategy_candidate_id = ?
-            GROUP BY COALESCE(pa.settlement_currency, 'UNKNOWN')
-            ORDER BY currency
+            ORDER BY t.closed_at, t.trade_id
             """,
             (candidate_id,),
         ).fetchall()
@@ -355,21 +394,65 @@ def candidate_paper_performance(candidate_id: str, user=Depends(current_user)):
               AND status = 'CLOSED'
             """
         ).fetchone()
+
+    closed_by_segment = {}
+    open_trade_count = 0
+    for row in rows:
+        if row["status"] != "CLOSED":
+            open_trade_count += 1
+            continue
+        key = (row["currency"], row["symbol"])
+        closed_by_segment.setdefault(key, []).append(row)
+
+    reports = []
+    minimum_closed_trades = 30
+    minimum_actual_cost_coverage = 0.95
+    for (currency, symbol), trades in sorted(closed_by_segment.items()):
+        metrics = _performance_metrics(trades)
+        sample_gate = metrics["closed_trade_count"] >= minimum_closed_trades
+        cost_gate = metrics["actual_cost_coverage"] >= minimum_actual_cost_coverage
+        reports.append({
+            "currency": currency,
+            "symbol": symbol,
+            **metrics,
+            "evidence_gates": {
+                "minimum_closed_trades": minimum_closed_trades,
+                "minimum_sample_met": sample_gate,
+                "minimum_actual_cost_coverage": minimum_actual_cost_coverage,
+                "actual_cost_coverage_met": cost_gate,
+                "descriptive_evidence_ready": sample_gate and cost_gate,
+                "promotion_or_execution_authorized": False,
+            },
+        })
+
     return {
         "candidate": dict(candidate),
-        "paper_performance_by_currency": [dict(row) for row in rows],
+        "paper_performance_by_currency_and_symbol": reports,
+        "open_attributed_trade_count": open_trade_count,
         "closed_unattributed_trade_count": unlinked["count"],
         "performance_is_complete": False,
+        "evaluation_policy": {
+            "minimum_closed_trades_per_currency_and_symbol": minimum_closed_trades,
+            "minimum_actual_cost_coverage": minimum_actual_cost_coverage,
+            "sample_gates_are_not_proof_of_edge": True,
+            "out_of_sample_validation_required_before_any_staging_decision": True,
+            "market_data_provenance_and_candle_continuity_require_separate_validation": True,
+            "walk_forward_or_replay_validation_required": True,
+            "risk_adjusted_metrics_withheld_until_valid_equity_series_exists": True,
+        },
         "limitations": [
             "Only paper trades explicitly linked to this candidate are included.",
             "Historical trades without a candidate ID remain unattributed.",
-            "Results are separated by settlement currency and must not be combined.",
-            "Trades with estimated or unknown close-cost provenance are not fully cost-verified.",
-            "Paper results do not establish future or live-market performance.",
+            "Results are segmented by settlement currency and instrument; segments must not be combined.",
+            "Only recorded net realized P&L is used; unknown or estimated cost provenance fails the cost-coverage gate.",
+            "Drawdown uses closed-trade sequence only and excludes intratrade exposure and mark-to-market movement.",
+            "Sample and cost gates do not establish statistical significance or future/live performance.",
+            "No out-of-sample, walk-forward, replay, or market-data provenance validation is performed by this endpoint.",
         ],
         "read_only": True,
         "signals_generated": False,
         "orders_created": False,
+        "strategy_promoted": False,
     }
 
 
