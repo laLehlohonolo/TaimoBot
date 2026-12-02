@@ -3221,6 +3221,59 @@ class PaperTradingTests(unittest.TestCase):
 
 
 
+    def test_market_provider_readiness_is_admin_only_and_never_trusts_configuration_alone(self):
+        configured = {
+            "provider_id": "configured-xau-feed",
+            "configuration_status": "CONFIGURED",
+            "trusted_configuration": {
+                "provider_id": "configured-xau-feed",
+                "source_verified": True,
+                "symbol_mapping_verified": True,
+                "provenance_verified": True,
+                "broker_specification_verified": True,
+            },
+            "evidence_adapter_status": "NOT_IMPLEMENTED",
+            "execution_eligible": False,
+            "signals_generated": False,
+            "orders_submitted": False,
+        }
+        participant = register_user(
+            "provider-readiness-participant@taimobot.local",
+            "ParticipantPassphrase-2026-Secure!",
+        )
+        participant_session = create_session(participant["user_id"])
+        participant_client = TestClient(app)
+        participant_client.headers.update({
+            "Authorization": "Bearer " + participant_session["access_token"]
+        })
+        try:
+            self.assertEqual(
+                participant_client.get("/admin/brain/strategy-candidates/provider-readiness").status_code,
+                403,
+            )
+        finally:
+            participant_client.close()
+
+        with patch(
+            "app.market_provider_registry.load_market_provider_configuration",
+            return_value=configured,
+        ):
+            response = self.client.get("/admin/brain/strategy-candidates/provider-readiness")
+        self.assertEqual(response.status_code, 200, response.text)
+        report = response.json()
+        self.assertEqual(report["provider_id"], "configured-xau-feed")
+        self.assertTrue(report["configuration_claims_fully_set"])
+        self.assertEqual(report["evidence_adapter_status"], "NOT_IMPLEMENTED")
+        self.assertEqual(report["provider_status"], "NOT_IMPLEMENTED")
+        self.assertFalse(report["trust_verified"])
+        self.assertFalse(report["gates"]["market_data_trusted"])
+        self.assertFalse(report["gates"]["backtests_enabled"])
+        self.assertFalse(report["gates"]["signals_generated"])
+        self.assertFalse(report["gates"]["orders_submitted"])
+        self.assertFalse(report["gates"]["live_execution_enabled"])
+        self.assertTrue(report["read_only"])
+
+
     def test_candidate_validation_plan_is_chronological_admin_only_and_fail_closed(self):
         candidate_response = self.client.post(
             "/admin/brain/strategy-candidates",
