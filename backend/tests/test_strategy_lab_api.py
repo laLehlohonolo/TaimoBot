@@ -59,6 +59,78 @@ class StrategyLabAdminApiTests(unittest.TestCase):
             "risk_notes": "Candidate research only; paper evaluation and the backend 1% risk cap remain mandatory.",
         }
 
+    def test_research_readiness_snapshot_is_admin_only_and_reports_evidence_gaps(self):
+        self.assertEqual(
+            self.participant_client.get(
+                "/admin/brain/strategy-candidates/research-readiness"
+            ).status_code,
+            403,
+        )
+
+        from app.market_observation_store import save_market_observation
+        with database.get_connection() as connection:
+            save_market_observation(connection, {
+                "symbol": "XAUUSD",
+                "timeframe": "M5",
+                "timestamp": "2026-11-30T10:00:00Z",
+                "source": "test-feed",
+                "open": 2000,
+                "high": 2002,
+                "low": 1999,
+                "close": 2001,
+                "volume": 10,
+            })
+            connection.execute(
+                """
+                INSERT INTO paper_accounts (
+                    account_id, owner_user_id, starting_balance, balance,
+                    settlement_currency
+                ) VALUES (?, NULL, ?, ?, ?)
+                """,
+                ("brain-readiness-account", 10000, 10015.25, "ZAR"),
+            )
+            connection.execute(
+                """
+                INSERT INTO trades (
+                    trade_id, account_id, client_order_id, symbol, side,
+                    quantity, entry_price, stop_loss, status, risk_amount,
+                    realized_pnl, opened_at, closed_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "brain-readiness-trade", "brain-readiness-account",
+                    "brain-readiness-order", "XAUUSD", "BUY", 0.1,
+                    2000, 1990, "CLOSED", 10, 15.25,
+                    "2026-11-30T09:00:00Z", "2026-11-30T10:00:00Z",
+                ),
+            )
+
+        response = self.admin_client.get(
+            "/admin/brain/strategy-candidates/research-readiness"
+        )
+        self.assertEqual(response.status_code, 200)
+        report = response.json()
+        self.assertEqual(report["market_data_inventory"]["observation_count"], 1)
+        self.assertEqual(report["market_data_inventory"]["verified_observation_count"], 0)
+        self.assertFalse(report["market_data_inventory"]["provenance_verified"])
+        self.assertEqual(report["paper_trading_inventory"]["closed_trade_count"], 1)
+        self.assertEqual(
+            report["paper_trading_inventory"]["closed_pnl_by_currency"][0]["currency"],
+            "ZAR",
+        )
+        self.assertEqual(
+            report["paper_trading_inventory"]["closed_pnl_by_currency"][0]["realized_pnl"],
+            15.25,
+        )
+        self.assertFalse(
+            report["paper_trading_inventory"]["strategy_performance_attribution_available"]
+        )
+        self.assertFalse(report["gates"]["backtesting_enabled"])
+        self.assertFalse(report["gates"]["strategy_execution_enabled"])
+        self.assertFalse(report["gates"]["live_execution_enabled"])
+        self.assertTrue(report["read_only"])
+        self.assertFalse(report["orders_created"])
+
     def test_participant_cannot_list_create_or_read_candidates(self):
         self.assertEqual(self.participant_client.get("/admin/brain/strategy-candidates").status_code, 403)
         self.assertEqual(
