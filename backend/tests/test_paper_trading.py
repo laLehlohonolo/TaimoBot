@@ -3071,6 +3071,104 @@ class PaperTradingTests(unittest.TestCase):
         self.assertEqual(summary["closed_positions"], 1)
         self.assertEqual(summary["realized_pnl"], -50)
 
+    def test_paper_trade_candidate_attribution_survives_close_and_is_reported(self):
+        candidate_response = self.client.post(
+            "/admin/brain/strategy-candidates",
+            json={
+                "name": "Attribution test candidate",
+                "hypothesis": "A controlled trend continuation hypothesis for paper testing.",
+                "instruments": ["XAUUSD"],
+                "timeframes": ["M5"],
+                "market_conditions": "Only evaluate in liquid sessions with verified source data.",
+                "entry_logic": "Enter after a confirmed trend continuation and pullback trigger.",
+                "exit_logic": "Exit at stop loss or the predefined target after net cost accounting.",
+                "invalidation_logic": "Invalidate on a confirmed opposing regime transition.",
+                "risk_notes": "Research only; the backend one percent combined risk cap remains enforced.",
+            },
+        )
+        self.assertEqual(candidate_response.status_code, 201)
+        candidate_id = candidate_response.json()["candidate_id"]
+
+        trade_response = self.client.post(
+            "/trades",
+            json={
+                "account_id": "TEST-001",
+                "client_order_id": "ATTRIBUTION-ORDER-001",
+                "symbol": "XAUUSD",
+                "side": "BUY",
+                "entry_price": 4000,
+                "stop_loss": 3990,
+                "risk_percent": 1,
+                "strategy_candidate_id": candidate_id,
+            },
+        )
+        self.assertEqual(trade_response.status_code, 200)
+        trade_id = trade_response.json()["trade_id"]
+        with database.get_connection() as connection:
+            stored = connection.execute(
+                "SELECT strategy_candidate_id FROM trades WHERE trade_id = ?",
+                (trade_id,),
+            ).fetchone()
+        self.assertEqual(stored["strategy_candidate_id"], candidate_id)
+
+        close_paper_trade(trade_id, 4010)
+        report_response = self.client.get(
+            f"/admin/brain/strategy-candidates/{candidate_id}/performance"
+        )
+        self.assertEqual(report_response.status_code, 200)
+        report = report_response.json()
+        self.assertEqual(report["candidate"]["candidate_id"], candidate_id)
+        self.assertEqual(len(report["paper_performance_by_currency"]), 1)
+        currency_report = report["paper_performance_by_currency"][0]
+        self.assertEqual(currency_report["currency"], "ZAR")
+        self.assertEqual(currency_report["trade_count"], 1)
+        self.assertEqual(currency_report["closed_trade_count"], 1)
+        self.assertEqual(currency_report["source_trade_count"], 1)
+        self.assertFalse(report["performance_is_complete"])
+        self.assertTrue(report["read_only"])
+        self.assertFalse(report["orders_created"])
+
+    def test_rejected_candidate_cannot_be_attached_to_new_paper_trade(self):
+        candidate_response = self.client.post(
+            "/admin/brain/strategy-candidates",
+            json={
+                "name": "Rejected attribution candidate",
+                "hypothesis": "A deliberately rejected hypothesis for safety testing.",
+                "instruments": ["XAUUSD"],
+                "timeframes": ["M5"],
+                "market_conditions": "Research record used to test rejected candidate restrictions.",
+                "entry_logic": "Would enter after a hypothetical confirmed price breakout.",
+                "exit_logic": "Would exit at the stop loss or a predefined target.",
+                "invalidation_logic": "Invalidate after evidence contradicts the hypothesis.",
+                "risk_notes": "Rejected candidate must never be attached to new paper orders.",
+            },
+        )
+        self.assertEqual(candidate_response.status_code, 201)
+        candidate_id = candidate_response.json()["candidate_id"]
+        decision = self.client.post(
+            f"/admin/brain/strategy-candidates/{candidate_id}/decisions",
+            json={
+                "decision": "REJECT",
+                "rationale": "The hypothesis lacks sufficient evidence and is rejected.",
+            },
+        )
+        self.assertEqual(decision.status_code, 201)
+        trade_response = self.client.post(
+            "/trades",
+            json={
+                "account_id": "TEST-001",
+                "client_order_id": "REJECTED-ATTRIBUTION-ORDER",
+                "symbol": "XAUUSD",
+                "side": "BUY",
+                "entry_price": 4000,
+                "stop_loss": 3990,
+                "risk_percent": 1,
+                "strategy_candidate_id": candidate_id,
+            },
+        )
+        self.assertEqual(trade_response.status_code, 400)
+        self.assertIn("Rejected strategy candidates", trade_response.json()["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

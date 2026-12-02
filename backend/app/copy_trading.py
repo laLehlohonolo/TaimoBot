@@ -516,7 +516,8 @@ def _copy_for_relationship(relationship, source):
                 symbol=source["symbol"],
                 copy_source_trade_id=source_trade_id,
                 copy_relationship_id=relationship_id,
-                copy_execution_token=execution_token
+                copy_execution_token=execution_token,
+                strategy_candidate_id=source["strategy_candidate_id"]
             )
             copied_trade_id = copied["trade_id"]
 

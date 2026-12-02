@@ -162,7 +162,8 @@ def migrate_trade_columns(connection):
     new_columns = {
         "position_group_id": "TEXT",
         "copied_from_trade_id": "TEXT",
-        "copy_group_id": "TEXT"
+        "copy_group_id": "TEXT",
+        "strategy_candidate_id": "TEXT"
     }
 
     for column_name, column_type in new_columns.items():
@@ -171,6 +172,13 @@ def migrate_trade_columns(connection):
                 f"ALTER TABLE trades ADD COLUMN "
                 f"{column_name} {column_type}"
             )
+
+    connection.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_trades_strategy_candidate
+        ON trades(strategy_candidate_id, status, account_id)
+        """
+    )
 
 
 

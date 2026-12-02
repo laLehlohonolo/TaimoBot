@@ -167,6 +167,11 @@ class TradeRequest(BaseModel):
         min_length=1,
         max_length=100
     )
+    strategy_candidate_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=100
+    )
 
 
 class CloseTradeRequest(BaseModel):
@@ -1177,7 +1182,8 @@ def create_trade(request: TradeRequest, user=Depends(current_user)):
             risk_percent=request.risk_percent,
             take_profit=request.take_profit,
             symbol=symbol,
-            position_group_id=request.position_group_id
+            position_group_id=request.position_group_id,
+            strategy_candidate_id=request.strategy_candidate_id
         )
 
         # Copy attempts are isolated per follower and never undo the source trade.

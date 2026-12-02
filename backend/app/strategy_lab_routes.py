@@ -218,6 +218,161 @@ def strategy_market_data_quality(
     }
 
 
+
+
+@router.get("/research-readiness")
+def research_readiness_snapshot(user=Depends(current_user)):
+    """Admin-only evidence inventory; this is not a strategy-performance verdict."""
+    require_admin(user)
+    with get_connection() as connection:
+        candidate_rows = connection.execute(
+            """
+            SELECT status, COUNT(*) AS count
+            FROM brain_strategy_candidates
+            GROUP BY status
+            """
+        ).fetchall()
+        observation = connection.execute(
+            """
+            SELECT COUNT(*) AS observation_count,
+                   COUNT(DISTINCT symbol) AS symbol_count,
+                   COUNT(DISTINCT timeframe) AS timeframe_count,
+                   SUM(CASE WHEN provenance_status = 'VERIFIED' THEN 1 ELSE 0 END)
+                       AS verified_count,
+                   SUM(CASE WHEN provenance_status <> 'VERIFIED' THEN 1 ELSE 0 END)
+                       AS unverified_count
+            FROM market_observations
+            """
+        ).fetchone()
+        trade_rows = connection.execute(
+            """
+            SELECT COALESCE(pa.settlement_currency, 'UNKNOWN') AS currency,
+                   COUNT(*) AS closed_trade_count,
+                   COALESCE(SUM(t.realized_pnl), 0) AS realized_pnl
+            FROM trades AS t
+            JOIN paper_accounts AS pa ON pa.account_id = t.account_id
+            WHERE t.status = 'CLOSED'
+            GROUP BY COALESCE(pa.settlement_currency, 'UNKNOWN')
+            ORDER BY currency
+            """
+        ).fetchall()
+        trade_counts = connection.execute(
+            """
+            SELECT COUNT(*) AS total_trade_count,
+                   SUM(CASE WHEN status = 'OPEN' THEN 1 ELSE 0 END) AS open_trade_count,
+                   SUM(CASE WHEN status = 'CLOSED' THEN 1 ELSE 0 END) AS closed_trade_count
+            FROM trades
+            """
+        ).fetchone()
+
+    candidate_statuses = {
+        "RESEARCH": 0,
+        "REJECTED": 0,
+        "APPROVED_FOR_STAGING": 0,
+    }
+    candidate_statuses.update({
+        row["status"]: row["count"] for row in candidate_rows
+    })
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "candidate_inventory": {
+            "total": sum(candidate_statuses.values()),
+            "by_status": candidate_statuses,
+        },
+        "market_data_inventory": {
+            "observation_count": observation["observation_count"] or 0,
+            "symbol_count": observation["symbol_count"] or 0,
+            "timeframe_count": observation["timeframe_count"] or 0,
+            "verified_observation_count": observation["verified_count"] or 0,
+            "unverified_observation_count": observation["unverified_count"] or 0,
+            "provenance_verified": bool(observation["observation_count"])
+                and observation["unverified_count"] == 0
+                and observation["verified_count"] == observation["observation_count"],
+        },
+        "paper_trading_inventory": {
+            "total_trade_count": trade_counts["total_trade_count"] or 0,
+            "open_trade_count": trade_counts["open_trade_count"] or 0,
+            "closed_trade_count": trade_counts["closed_trade_count"] or 0,
+            "closed_pnl_by_currency": [dict(row) for row in trade_rows],
+            "strategy_performance_attribution_available": False,
+            "attribution_note": (
+                "Paper trades are not yet linked to strategy candidate IDs. "
+                "These totals must not be interpreted as performance of any candidate."
+            ),
+        },
+        "gates": {
+            "backtesting_enabled": False,
+            "strategy_execution_enabled": False,
+            "live_execution_enabled": False,
+            "production_deployment_enabled": False,
+        },
+        "read_only": True,
+        "signals_generated": False,
+        "orders_created": False,
+    }
+
+
+
+@router.get("/{candidate_id}/performance")
+def candidate_paper_performance(candidate_id: str, user=Depends(current_user)):
+    """Read-only paper-trade attribution; currency results remain separated."""
+    require_admin(user)
+    with get_connection() as connection:
+        candidate = connection.execute(
+            "SELECT candidate_id, name, status FROM brain_strategy_candidates WHERE candidate_id = ?",
+            (candidate_id,),
+        ).fetchone()
+        if candidate is None:
+            raise HTTPException(status_code=404, detail="Strategy candidate not found.")
+        rows = connection.execute(
+            """
+            SELECT
+                COALESCE(pa.settlement_currency, 'UNKNOWN') AS currency,
+                COUNT(*) AS trade_count,
+                SUM(CASE WHEN t.status = 'OPEN' THEN 1 ELSE 0 END) AS open_trade_count,
+                SUM(CASE WHEN t.status = 'CLOSED' THEN 1 ELSE 0 END) AS closed_trade_count,
+                COALESCE(SUM(CASE WHEN t.status = 'CLOSED' THEN t.realized_pnl ELSE 0 END), 0) AS net_realized_pnl,
+                COALESCE(SUM(CASE WHEN t.status = 'CLOSED' THEN t.gross_realized_pnl ELSE 0 END), 0) AS gross_realized_pnl,
+                COALESCE(SUM(CASE WHEN t.status = 'CLOSED' THEN
+                    t.spread_cost + t.commission_cost + t.swap_cost + t.other_costs
+                    ELSE 0 END), 0) AS recorded_close_costs,
+                SUM(CASE WHEN t.cost_provenance_status <> 'ACTUAL' THEN 1 ELSE 0 END) AS trades_without_actual_costs,
+                SUM(CASE WHEN t.copied_from_trade_id IS NULL THEN 1 ELSE 0 END) AS source_trade_count,
+                SUM(CASE WHEN t.copied_from_trade_id IS NOT NULL THEN 1 ELSE 0 END) AS copied_trade_count
+            FROM trades AS t
+            JOIN paper_accounts AS pa ON pa.account_id = t.account_id
+            WHERE t.strategy_candidate_id = ?
+            GROUP BY COALESCE(pa.settlement_currency, 'UNKNOWN')
+            ORDER BY currency
+            """,
+            (candidate_id,),
+        ).fetchall()
+        unlinked = connection.execute(
+            """
+            SELECT COUNT(*) AS count
+            FROM trades
+            WHERE strategy_candidate_id IS NULL
+              AND status = 'CLOSED'
+            """
+        ).fetchone()
+    return {
+        "candidate": dict(candidate),
+        "paper_performance_by_currency": [dict(row) for row in rows],
+        "closed_unattributed_trade_count": unlinked["count"],
+        "performance_is_complete": False,
+        "limitations": [
+            "Only paper trades explicitly linked to this candidate are included.",
+            "Historical trades without a candidate ID remain unattributed.",
+            "Results are separated by settlement currency and must not be combined.",
+            "Trades with estimated or unknown close-cost provenance are not fully cost-verified.",
+            "Paper results do not establish future or live-market performance.",
+        ],
+        "read_only": True,
+        "signals_generated": False,
+        "orders_created": False,
+    }
+
+
 @router.get("/{candidate_id}")
 def get_candidate(candidate_id: str, user=Depends(current_user)):
     require_admin(user)
