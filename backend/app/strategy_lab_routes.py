@@ -221,6 +221,49 @@ def strategy_market_data_quality(
 
 
 
+@router.get("/provider-readiness")
+def market_provider_readiness(user=Depends(current_user)):
+    """Report provider trust configuration without mistaking configuration for verified evidence."""
+    require_admin(user)
+    from .market_provider_registry import load_market_provider_configuration
+
+    configuration = load_market_provider_configuration()
+    trusted = configuration.get("trusted_configuration") or {}
+    verification_flags = (
+        "source_verified",
+        "symbol_mapping_verified",
+        "provenance_verified",
+        "broker_specification_verified",
+    )
+    configured_flags = {
+        field: trusted.get(field) is True
+        for field in verification_flags
+    }
+    adapter_implemented = configuration.get("evidence_adapter_status") == "IMPLEMENTED"
+    return {
+        "provider_id": configuration.get("provider_id"),
+        "configuration_status": configuration.get("configuration_status"),
+        "configured_verification_flags": configured_flags,
+        "evidence_adapter_status": configuration.get("evidence_adapter_status"),
+        "provider_status": "NOT_IMPLEMENTED" if not adapter_implemented else "AWAITING_LIVE_EVIDENCE",
+        "configuration_claims_fully_set": bool(configured_flags)
+            and all(configured_flags.values()),
+        "trust_verified": False,
+        "reason": (
+            "Server configuration flags are declarations only; an authenticated "
+            "evidence adapter and independently checked live evidence are required."
+        ),
+        "gates": {
+            "market_data_trusted": False,
+            "backtests_enabled": False,
+            "signals_generated": False,
+            "orders_submitted": False,
+            "live_execution_enabled": False,
+        },
+        "read_only": True,
+    }
+
+
 @router.get("/research-readiness")
 def research_readiness_snapshot(user=Depends(current_user)):
     """Admin-only evidence inventory; this is not a strategy-performance verdict."""
