@@ -1008,6 +1008,8 @@ def init_db():
         ensure_bridge_evidence_schema(connection)
         from .broker_bridge_keys import ensure_bridge_key_schema
         ensure_bridge_key_schema(connection)
+        from .broker_bridge_ingestion_gateway import ensure_bridge_ingestion_gateway_schema
+        ensure_bridge_ingestion_gateway_schema(connection)
 
         migrate_trade_columns(connection)
         migrate_trade_cost_ledger(connection)
@@ -1039,6 +1041,16 @@ def init_db():
             ON position_groups(account_id)
             """
         )
+
+
+    # These stores open their own connections. Initialise them only after the
+    # primary schema connection has committed and closed; otherwise SQLite
+    # attempts a nested write while the primary connection still owns a lock.
+    # Provisioning must exist before the reconciliation audit foreign key.
+    from .broker_bridge_provisioning_store import ensure_schema as ensure_provisioning_schema
+    ensure_provisioning_schema()
+    from .broker_bridge_reconciliation_audit import ensure_schema as ensure_reconciliation_audit_schema
+    ensure_reconciliation_audit_schema()
 
 
 if __name__ == "__main__":
