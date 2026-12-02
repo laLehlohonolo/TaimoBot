@@ -13,7 +13,10 @@ from pydantic import BaseModel, Field
 
 from .auth_routes import current_user, require_admin
 from .database import get_connection
-from .market_observation_store import inspect_market_observation_coverage
+from .market_observation_store import (
+    inspect_market_observation_coverage,
+    inspect_market_observation_quality,
+)
 
 router = APIRouter(
     prefix="/admin/brain/strategy-candidates",
@@ -427,6 +430,21 @@ def candidate_market_data_readiness(candidate_id: str, user=Depends(current_user
                     })
                     continue
 
+                try:
+                    freshness = inspect_market_observation_quality(
+                        connection, coverage["symbol"], timeframe
+                    )
+                    freshness_supported = True
+                except ValueError as exc:
+                    freshness = {
+                        "status": "NOT_ASSESSED",
+                        "stale": True,
+                        "future_data": False,
+                        "reason": str(exc),
+                        "checked_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                    freshness_supported = False
+
                 checkpoint_row = connection.execute(
                     """
                     SELECT status, earliest_observed_at, latest_observed_at,
@@ -476,6 +494,12 @@ def candidate_market_data_readiness(candidate_id: str, user=Depends(current_user
                     reasons.append("SOURCE_PROVENANCE_UNVERIFIED")
                 if not session_calendar_applied:
                     reasons.append("INSTRUMENT_SESSION_CALENDAR_NOT_APPLIED")
+                if not freshness_supported:
+                    reasons.append("FRESHNESS_NOT_ASSESSED_FOR_PROVIDER")
+                elif freshness.get("future_data") is True:
+                    reasons.append("FUTURE_DATED_OBSERVATIONS")
+                elif freshness.get("stale") is True:
+                    reasons.append("STALE_MARKET_OBSERVATIONS")
                 checkpoint = dict(checkpoint_row) if checkpoint_row else None
                 if checkpoint and checkpoint["status"] in ("GAP_REVIEW", "FAILED"):
                     reasons.append("BACKFILL_REQUIRES_REVIEW")
@@ -487,6 +511,8 @@ def candidate_market_data_readiness(candidate_id: str, user=Depends(current_user
                     "provenance_counts": provenance_counts,
                     "provenance_verified": provenance_verified,
                     "session_calendar_applied": session_calendar_applied,
+                    "freshness": freshness,
+                    "freshness_assessed": freshness_supported,
                     "backfill_checkpoint": checkpoint,
                     "reasons": reasons,
                     "backtest_input_ready": False,
@@ -512,6 +538,8 @@ def candidate_market_data_readiness(candidate_id: str, user=Depends(current_user
             "provider_source_identity_must_be_independently_verified": True,
             "symbol_mapping_and_contract_specifications_must_be_verified": True,
             "instrument_session_calendars_required": True,
+            "freshness_and_future_timestamp_checks_required": True,
+            "stale_or_future_dated_observations_block_research_readiness": True,
             "continuous_time_coverage_is_not_session_adjusted_coverage": True,
             "walk_forward_and_out_of_sample_splits_must_be_time_ordered": True,
             "future_observations_and_lookahead_must_be_excluded": True,
