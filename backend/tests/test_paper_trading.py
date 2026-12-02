@@ -3212,7 +3212,7 @@ class PaperTradingTests(unittest.TestCase):
         self.assertFalse(segment["walk_forward_ready"])
         self.assertIn("NO_MARKET_OBSERVATIONS", segment["reasons"])
         self.assertIn("SOURCE_PROVENANCE_UNVERIFIED", segment["reasons"])
-        self.assertFalse(report["policy"]["readiness_endpoint_never_authorizes_backtests_or_execution"] is False)
+        self.assertTrue(report["policy"]["readiness_endpoint_never_authorizes_backtests_or_execution"])
         self.assertTrue(report["read_only"])
         self.assertFalse(report["backtests_run"])
         self.assertFalse(report["signals_generated"])
