@@ -3120,7 +3120,7 @@ class PaperTradingTests(unittest.TestCase):
         self.assertEqual(report["candidate"]["candidate_id"], candidate_id)
         self.assertEqual(len(report["paper_performance_by_currency"]), 1)
         currency_report = report["paper_performance_by_currency"][0]
-        self.assertEqual(currency_report["currency"], "UNKNOWN")
+        self.assertEqual(currency_report["currency"], "ZAR")
         self.assertEqual(currency_report["trade_count"], 1)
         self.assertEqual(currency_report["closed_trade_count"], 1)
         self.assertEqual(currency_report["source_trade_count"], 1)
