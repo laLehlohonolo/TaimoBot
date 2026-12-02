@@ -483,6 +483,74 @@ def candidate_market_data_readiness(candidate_id: str, user=Depends(current_user
     }
 
 
+@router.get("/{candidate_id}/validation-plan")
+def candidate_out_of_sample_validation_plan(candidate_id: str, user=Depends(current_user)):
+    """Return a fail-closed chronological validation design; never run a backtest."""
+    require_admin(user)
+    readiness = candidate_market_data_readiness(candidate_id, user)
+    segments = readiness["market_data_segments"]
+    blockers = sorted({
+        reason
+        for segment in segments
+        for reason in segment.get("reasons", [])
+    })
+    if not segments or any(
+        not segment.get("backtest_input_ready", False)
+        for segment in segments
+    ):
+        blockers.append("MARKET_DATA_NOT_READY")
+    blockers = sorted(set(blockers))
+    return {
+        "candidate": readiness["candidate"],
+        "validation_status": "BLOCKED" if blockers else "PLAN_ONLY",
+        "blockers": blockers,
+        "temporal_design": {
+            "split_order": ["TRAIN", "VALIDATION", "FINAL_HOLDOUT"],
+            "split_method": "STRICT_CHRONOLOGICAL",
+            "shuffle_allowed": False,
+            "exact_boundaries": None,
+            "boundary_status": "NOT_COMPUTED",
+            "boundary_note": (
+                "Exact time boundaries require independently verified, "
+                "session-adjusted observations and a reviewed coverage window."
+            ),
+            "purge_embargo": {
+                "required": True,
+                "duration": None,
+                "duration_basis": "MAXIMUM_STRATEGY_HOLDING_PERIOD_AND_FEATURE_LOOKBACK",
+                "status": "NOT_CONFIGURED",
+            },
+        },
+        "leakage_controls": {
+            "future_observations_excluded": True,
+            "features_fit_on_training_partition_only": True,
+            "validation_partition_used_for_model_or_parameter_selection_only": True,
+            "final_holdout_used_once_after_freezing_the_candidate": True,
+            "overlapping_trade_labels_purged_or_embargoed": True,
+            "random_shuffling_or_random_cross_validation_allowed": False,
+        },
+        "evidence_requirements": {
+            "verified_provider_and_symbol_contract": True,
+            "session_adjusted_candle_continuity": True,
+            "deterministic_time_ordered_replay": True,
+            "transaction_costs_included_and_provenanced": True,
+            "minimum_closed_trades_per_currency_and_symbol": 30,
+            "minimum_actual_cost_coverage": 0.95,
+            "independent_review_before_any_promotion": True,
+        },
+        "gates": {
+            "backtest_execution_authorized": False,
+            "walk_forward_execution_authorized": False,
+            "strategy_promotion_authorized": False,
+            "signals_generated": False,
+            "orders_created": False,
+            "live_execution_enabled": False,
+        },
+        "read_only": True,
+        "backtests_run": False,
+    }
+
+
 @router.get("/{candidate_id}/performance")
 def candidate_paper_performance(candidate_id: str, user=Depends(current_user)):
     """Read-only paper-trade attribution and evidence gates; never promotes a candidate."""
