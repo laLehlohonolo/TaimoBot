@@ -3327,5 +3327,59 @@ class PaperTradingTests(unittest.TestCase):
         self.assertFalse(report["backtests_run"])
 
 
+    def test_candidate_readiness_blocks_stale_and_future_market_observations(self):
+        candidate_response = self.client.post(
+            "/admin/brain/strategy-candidates",
+            json={
+                "name": "Freshness gate regression candidate",
+                "hypothesis": "A test hypothesis requiring fresh and chronologically valid observations.",
+                "instruments": ["XAUUSD"],
+                "timeframes": ["M5"],
+                "market_conditions": "Only assess with fresh and independently verified market data.",
+                "entry_logic": "Enter after a confirmed trend continuation and pullback trigger.",
+                "exit_logic": "Exit at stop loss or target after all transaction costs are included.",
+                "invalidation_logic": "Invalidate when the market regime contradicts the hypothesis.",
+                "risk_notes": "Research only; no strategy execution or promotion is permitted.",
+            },
+        )
+        self.assertEqual(candidate_response.status_code, 201)
+        candidate_id = candidate_response.json()["candidate_id"]
+        path = f"/admin/brain/strategy-candidates/{candidate_id}/market-data-readiness"
+        stale_report = {
+            "status": "STALE", "stale": True, "future_data": False,
+            "age_seconds": 900, "stale_after_seconds": 600,
+            "latest_timestamp": "2026-12-01T00:00:00+00:00",
+            "checked_at": "2026-12-01T00:15:00+00:00",
+        }
+        future_report = {
+            "status": "FUTURE_DATA", "stale": True, "future_data": True,
+            "future_observation_count": 1, "future_by_seconds": 60,
+            "latest_timestamp": "2026-12-01T00:16:00+00:00",
+            "checked_at": "2026-12-01T00:15:00+00:00",
+        }
+        with patch(
+            "app.strategy_lab_routes.inspect_market_observation_quality",
+            side_effect=[stale_report, future_report],
+        ):
+            stale_response = self.client.get(path)
+            future_response = self.client.get(path)
+
+        self.assertEqual(stale_response.status_code, 200, stale_response.text)
+        stale_segment = stale_response.json()["market_data_segments"][0]
+        self.assertIn("STALE_MARKET_OBSERVATIONS", stale_segment["reasons"])
+        self.assertEqual(stale_segment["freshness"]["status"], "STALE")
+        self.assertFalse(stale_segment["backtest_input_ready"])
+
+        self.assertEqual(future_response.status_code, 200, future_response.text)
+        future_segment = future_response.json()["market_data_segments"][0]
+        self.assertIn("FUTURE_DATED_OBSERVATIONS", future_segment["reasons"])
+        self.assertEqual(future_segment["freshness"]["status"], "FUTURE_DATA")
+        self.assertFalse(future_segment["backtest_input_ready"])
+        self.assertFalse(future_response.json()["backtests_run"])
+        self.assertFalse(future_response.json()["signals_generated"])
+        self.assertFalse(future_response.json()["orders_created"])
+        self.assertFalse(future_response.json()["strategy_promoted"])
+
+
 if __name__ == "__main__":
     unittest.main()
