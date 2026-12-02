@@ -218,6 +218,100 @@ def strategy_market_data_quality(
     }
 
 
+
+
+@router.get("/research-readiness")
+def research_readiness_snapshot(user=Depends(current_user)):
+    """Admin-only evidence inventory; this is not a strategy-performance verdict."""
+    require_admin(user)
+    with get_connection() as connection:
+        candidate_rows = connection.execute(
+            """
+            SELECT status, COUNT(*) AS count
+            FROM brain_strategy_candidates
+            GROUP BY status
+            """
+        ).fetchall()
+        observation = connection.execute(
+            """
+            SELECT COUNT(*) AS observation_count,
+                   COUNT(DISTINCT symbol) AS symbol_count,
+                   COUNT(DISTINCT timeframe) AS timeframe_count,
+                   SUM(CASE WHEN provenance_status = 'VERIFIED' THEN 1 ELSE 0 END)
+                       AS verified_count,
+                   SUM(CASE WHEN provenance_status <> 'VERIFIED' THEN 1 ELSE 0 END)
+                       AS unverified_count
+            FROM market_observations
+            """
+        ).fetchone()
+        trade_rows = connection.execute(
+            """
+            SELECT COALESCE(pa.settlement_currency, 'UNKNOWN') AS currency,
+                   COUNT(*) AS closed_trade_count,
+                   COALESCE(SUM(t.realized_pnl), 0) AS realized_pnl
+            FROM trades AS t
+            JOIN paper_accounts AS pa ON pa.account_id = t.account_id
+            WHERE t.status = 'CLOSED'
+            GROUP BY COALESCE(pa.settlement_currency, 'UNKNOWN')
+            ORDER BY currency
+            """
+        ).fetchall()
+        trade_counts = connection.execute(
+            """
+            SELECT COUNT(*) AS total_trade_count,
+                   SUM(CASE WHEN status = 'OPEN' THEN 1 ELSE 0 END) AS open_trade_count,
+                   SUM(CASE WHEN status = 'CLOSED' THEN 1 ELSE 0 END) AS closed_trade_count
+            FROM trades
+            """
+        ).fetchone()
+
+    candidate_statuses = {
+        "RESEARCH": 0,
+        "REJECTED": 0,
+        "APPROVED_FOR_STAGING": 0,
+    }
+    candidate_statuses.update({
+        row["status"]: row["count"] for row in candidate_rows
+    })
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "candidate_inventory": {
+            "total": sum(candidate_statuses.values()),
+            "by_status": candidate_statuses,
+        },
+        "market_data_inventory": {
+            "observation_count": observation["observation_count"] or 0,
+            "symbol_count": observation["symbol_count"] or 0,
+            "timeframe_count": observation["timeframe_count"] or 0,
+            "verified_observation_count": observation["verified_count"] or 0,
+            "unverified_observation_count": observation["unverified_count"] or 0,
+            "provenance_verified": bool(observation["observation_count"])
+                and observation["unverified_count"] == 0
+                and observation["verified_count"] == observation["observation_count"],
+        },
+        "paper_trading_inventory": {
+            "total_trade_count": trade_counts["total_trade_count"] or 0,
+            "open_trade_count": trade_counts["open_trade_count"] or 0,
+            "closed_trade_count": trade_counts["closed_trade_count"] or 0,
+            "closed_pnl_by_currency": [dict(row) for row in trade_rows],
+            "strategy_performance_attribution_available": False,
+            "attribution_note": (
+                "Paper trades are not yet linked to strategy candidate IDs. "
+                "These totals must not be interpreted as performance of any candidate."
+            ),
+        },
+        "gates": {
+            "backtesting_enabled": False,
+            "strategy_execution_enabled": False,
+            "live_execution_enabled": False,
+            "production_deployment_enabled": False,
+        },
+        "read_only": True,
+        "signals_generated": False,
+        "orders_created": False,
+    }
+
+
 @router.get("/{candidate_id}")
 def get_candidate(candidate_id: str, user=Depends(current_user)):
     require_admin(user)
