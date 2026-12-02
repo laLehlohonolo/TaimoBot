@@ -114,11 +114,43 @@ assert(
 );
 console.log("PASS: Isolated CI identity receives the explicitly authorised Advanced test entitlement.");
 
+const participantEmail = "participant@taimobot.test";
+const participantRegistration = await request("/auth/register", {
+  method: "POST",
+  body: { email: participantEmail, password }
+});
+assert(participantRegistration.response.status === 200, "Participant registration failed.");
+const participantLogin = await request("/auth/login", {
+  method: "POST",
+  body: { email: participantEmail, password }
+});
+assert(participantLogin.response.status === 200 && participantLogin.payload.access_token, "Participant login failed.");
+const participantToken = participantLogin.payload.access_token;
+
+const participantLibrary = await request("/strategies", { token: participantToken });
+assert(participantLibrary.response.status === 403, "Participant could read private strategy research.");
+const participantSubmission = await request("/strategies", {
+  method: "POST",
+  token: participantToken,
+  body: {
+    name: "Participant probe",
+    category: "TESTING",
+    description: "Must be rejected.",
+    entry_logic: "No execution.",
+    exit_logic: "No execution.",
+    risk_notes: "Unvalidated."
+  }
+});
+assert(participantSubmission.response.status === 403, "Participant could submit private strategy research.");
+const participantDetail = await request("/strategies/strat_integration_private_probe", { token: participantToken });
+assert(participantDetail.response.status === 403, "Participant could read private strategy detail.");
+console.log("PASS: Participant cannot list, submit, or read private strategy research.");
+
 const strategyLibrary = await request("/strategies", { token });
-assert(strategyLibrary.response.status === 200, "Strategy knowledge library could not be loaded.");
+assert(strategyLibrary.response.status === 200, "Admin strategy research library could not be loaded.");
 assert(strategyLibrary.payload.count >= 10, "Built-in reference strategies were not seeded.");
-assert(strategyLibrary.payload.strategies.every(item => item.evidence_status === "UNVALIDATED"), "Reference techniques must not be treated as validated strategies.");
-console.log("PASS: Authenticated user can read the unvalidated strategy reference library.");
+assert(strategyLibrary.payload.strategies.every(item => item.evidence_status === "UNVALIDATED"), "Reference techniques must remain unvalidated.");
+console.log("PASS: Verified database administrator can read unvalidated strategy research.");
 
 const strategyContribution = await request("/strategies", {
   method: "POST",
@@ -126,15 +158,16 @@ const strategyContribution = await request("/strategies", {
   body: {
     name: "Integration test pullback",
     category: "TESTING",
-    description: "A test-only strategy note for the integration smoke test.",
-    entry_logic: "Wait for a defined trend and a confirmed pullback before considering an entry.",
-    exit_logic: "Exit at the predefined target or when the trade thesis is invalidated.",
-    risk_notes: "This is unvalidated test data and must remain within the one percent risk ceiling."
+    description: "A test-only administrator research note.",
+    entry_logic: "Wait for a defined trend and a confirmed pullback.",
+    exit_logic: "Exit at the predefined target or thesis invalidation.",
+    risk_notes: "Unvalidated; paper evaluation only."
   }
 });
-assert(strategyContribution.response.status === 200, "Strategy contribution failed: " + JSON.stringify(strategyContribution.payload));
-assert(strategyContribution.payload.evidence_status === "UNVALIDATED", "New strategy must default to unvalidated.");
-console.log("PASS: Strategy knowledge can be contributed and remains unvalidated.");
+assert(strategyContribution.response.status === 200, "Admin research submission failed: " + JSON.stringify(strategyContribution.payload));
+assert(strategyContribution.payload.evidence_status === "UNVALIDATED", "Admin research must remain unvalidated.");
+assert(strategyContribution.payload.provenance === "ADMIN_RESEARCH", "Admin research provenance was not recorded.");
+console.log("PASS: Admin research remains explicitly unvalidated and non-executable.");
 
 const accountId = "INT-" + unique;
 const created = await request("/accounts", {
