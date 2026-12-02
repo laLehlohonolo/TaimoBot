@@ -3239,7 +3239,19 @@ class PaperTradingTests(unittest.TestCase):
         self.assertEqual(candidate_response.status_code, 201)
         candidate_id = candidate_response.json()["candidate_id"]
         path = f"/admin/brain/strategy-candidates/{candidate_id}/validation-plan"
-        self.assertEqual(self.participant_client.get(path).status_code, 403)
+        participant = register_user(
+            "validation-plan-participant@taimobot.local",
+            "ParticipantPassphrase-2026-Secure!",
+        )
+        participant_session = create_session(participant["user_id"])
+        participant_client = TestClient(app)
+        participant_client.headers.update({
+            "Authorization": "Bearer " + participant_session["access_token"]
+        })
+        try:
+            self.assertEqual(participant_client.get(path).status_code, 403)
+        finally:
+            participant_client.close()
         response = self.client.get(path)
         self.assertEqual(response.status_code, 200, response.text)
         report = response.json()
