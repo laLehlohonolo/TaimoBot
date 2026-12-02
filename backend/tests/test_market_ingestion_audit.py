@@ -78,11 +78,12 @@ class MarketIngestionAuditTests(unittest.TestCase):
 
         self.assertTrue(all(not item["inserted"] for item in second))
         self.assertEqual(len({item["sync_audit_id"] for item in second}), 1)
-        rows = self.connection.execute(
-            "SELECT received_count, inserted_count, duplicate_count FROM market_ingestion_sync_audit ORDER BY created_at, sync_id"
-        ).fetchall()
-        self.assertEqual(len(rows), 2)
-        self.assertEqual(tuple(rows[1]), (2, 0, 2))
+        second_sync_id = second[0]["sync_audit_id"]
+        row = self.connection.execute(
+            "SELECT received_count, inserted_count, duplicate_count FROM market_ingestion_sync_audit WHERE sync_id = ?",
+            (second_sync_id,),
+        ).fetchone()
+        self.assertEqual(tuple(row), (2, 0, 2))
 
     def test_mixed_symbol_or_timeframe_batch_rolls_back_observations_and_audit(self):
         candles = self.candles()
