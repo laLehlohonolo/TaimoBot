@@ -3071,10 +3071,6 @@ class PaperTradingTests(unittest.TestCase):
         self.assertEqual(summary["closed_positions"], 1)
         self.assertEqual(summary["realized_pnl"], -50)
 
-
-if __name__ == "__main__":
-    unittest.main()
-
     def test_paper_trade_candidate_attribution_survives_close_and_is_reported(self):
         candidate_response = self.client.post(
             "/admin/brain/strategy-candidates",
@@ -3173,3 +3169,6 @@ if __name__ == "__main__":
         self.assertEqual(trade_response.status_code, 400)
         self.assertIn("Rejected strategy candidates", trade_response.json()["detail"])
 
+
+if __name__ == "__main__":
+    unittest.main()
