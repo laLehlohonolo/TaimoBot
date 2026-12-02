@@ -22,6 +22,17 @@ class StrategyKnowledgeApiTests(unittest.TestCase):
         self.other_token = self._register_and_login(
             "strategy-other@example.com", "StrategyOtherPassphrase2026!"
         )
+        self.admin_token = self._register_and_login(
+            "strategy-admin@example.com", "StrategyAdminPassphrase2026!"
+        )
+        admin_user = self.client.get(
+            "/auth/me", headers=self.headers(self.admin_token)
+        ).json()
+        with database.get_connection() as connection:
+            connection.execute(
+                "UPDATE users SET role = 'ADMIN', email_verified = 1 WHERE user_id = ?",
+                (admin_user["user_id"],)
+            )
 
     def tearDown(self):
         self.client.close()
@@ -49,87 +60,101 @@ class StrategyKnowledgeApiTests(unittest.TestCase):
         response = self.client.get("/strategies")
         self.assertEqual(response.status_code, 401)
 
-    def test_builtin_techniques_are_seeded_as_unvalidated_references(self):
-        response = self.client.get(
+    @staticmethod
+    def strategy_payload():
+        return {
+            "name": "London session pullback",
+            "category": "SESSION",
+            "description": "A proposed pullback technique awaiting controlled evaluation.",
+            "entry_logic": "Wait for a defined session trend and a confirmed pullback.",
+            "exit_logic": "Exit at the planned target or when the setup is invalidated.",
+            "risk_notes": "Validate spread, slippage and stop distance before paper testing."
+        }
+
+    def test_participants_cannot_list_submit_or_read_private_strategy_research(self):
+        self.assertEqual(self.client.get(
             "/strategies", headers=self.headers(self.user_token)
+        ).status_code, 403)
+        self.assertEqual(self.client.post(
+            "/strategies", headers=self.headers(self.user_token),
+            json=self.strategy_payload()
+        ).status_code, 403)
+        self.assertEqual(self.client.get(
+            "/strategies/strat_private_probe",
+            headers=self.headers(self.other_token)
+        ).status_code, 403)
+
+    def test_admin_can_view_builtin_references_and_they_remain_unvalidated(self):
+        response = self.client.get(
+            "/strategies", headers=self.headers(self.admin_token)
         )
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertGreaterEqual(payload["count"], 10)
-        self.assertTrue(
-            any(item["name"] == "Scalping" for item in payload["strategies"])
-        )
-        self.assertTrue(
-            all(item["evidence_status"] == "UNVALIDATED"
-                for item in payload["strategies"])
-        )
-        self.assertTrue(
-            all(item["provenance"] == "BUILTIN_REFERENCE"
-                for item in payload["strategies"] if item["owner_user_id"] is None)
-        )
+        self.assertTrue(all(
+            item["evidence_status"] == "UNVALIDATED"
+            for item in payload["strategies"]
+        ))
 
-    def test_user_can_add_strategy_knowledge_but_it_remains_unvalidated(self):
+    def test_admin_can_add_research_but_it_is_not_validated_or_activated(self):
         response = self.client.post(
-            "/strategies",
-            headers=self.headers(self.user_token),
-            json={
-                "name": "London session pullback",
-                "category": "SESSION",
-                "description": "A proposed pullback technique for evaluation.",
-                "entry_logic": "Wait for a defined session trend and a confirmed pullback.",
-                "exit_logic": "Exit at the planned target or when the setup is invalidated.",
-                "risk_notes": "Validate spread, slippage and stop distance before paper testing."
-            }
+            "/strategies", headers=self.headers(self.admin_token),
+            json=self.strategy_payload()
         )
         self.assertEqual(response.status_code, 200)
         strategy = response.json()
         self.assertEqual(strategy["evidence_status"], "UNVALIDATED")
-        self.assertEqual(strategy["provenance"], "USER_SUBMITTED")
-        self.assertEqual(strategy["owner_user_id"], self.client.get(
+        self.assertEqual(strategy["provenance"], "ADMIN_RESEARCH")
+        admin_user = self.client.get(
+            "/auth/me", headers=self.headers(self.admin_token)
+        ).json()
+        self.assertEqual(strategy["owner_user_id"], admin_user["user_id"])
+        self.assertNotIn("active", strategy)
+        self.assertNotIn("execution_enabled", strategy)
+        detail = self.client.get(
+            "/strategies/" + strategy["strategy_id"],
+            headers=self.headers(self.admin_token)
+        )
+        self.assertEqual(detail.status_code, 200)
+
+    def test_admin_library_includes_legacy_participant_submissions(self):
+        owner = self.client.get(
             "/auth/me", headers=self.headers(self.user_token)
-        ).json()["user_id"])
-
-        visible = self.client.get(
-            "/strategies", headers=self.headers(self.user_token)
         ).json()
-        self.assertTrue(
-            any(item["strategy_id"] == strategy["strategy_id"]
-                for item in visible["strategies"])
-        )
-
-    def test_user_contributions_are_not_visible_to_another_user(self):
-        created = self.client.post(
-            "/strategies",
-            headers=self.headers(self.user_token),
-            json={
-                "name": "Private research idea",
-                "category": "MOMENTUM",
-                "description": "A private technique note awaiting research.",
-                "entry_logic": "Require a confirmed momentum shift and defined invalidation.",
-                "exit_logic": "Close at the predefined target or thesis invalidation.",
-                "risk_notes": "Keep total account risk within the hard one percent limit."
-            }
-        )
-        self.assertEqual(created.status_code, 200)
-        strategy_id = created.json()["strategy_id"]
-
-        other_library = self.client.get(
-            "/strategies", headers=self.headers(self.other_token)
+        with database.get_connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO strategy_knowledge (
+                    strategy_id, owner_user_id, name, category, description,
+                    entry_logic, exit_logic, risk_notes, provenance, evidence_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "strat_legacy_private_note", owner["user_id"],
+                    "Legacy private idea", "MOMENTUM",
+                    "A historical participant-submitted research note.",
+                    "Require a confirmed momentum shift and defined invalidation.",
+                    "Close at the predefined target or thesis invalidation.",
+                    "Keep total account risk within the hard one percent limit.",
+                    "USER_SUBMITTED", "UNVALIDATED"
+                )
+            )
+        admin_library = self.client.get(
+            "/strategies", headers=self.headers(self.admin_token)
         ).json()
-        self.assertFalse(
-            any(item["strategy_id"] == strategy_id
-                for item in other_library["strategies"])
-        )
-        hidden = self.client.get(
-            "/strategies/" + strategy_id,
-            headers=self.headers(self.other_token)
-        )
-        self.assertEqual(hidden.status_code, 404)
+        self.assertTrue(any(
+            item["strategy_id"] == "strat_legacy_private_note"
+            for item in admin_library["strategies"]
+        ))
+        self.assertEqual(self.client.get(
+            "/strategies/strat_legacy_private_note",
+            headers=self.headers(self.user_token)
+        ).status_code, 403)
 
     def test_invalid_strategy_payload_is_rejected(self):
         response = self.client.post(
             "/strategies",
-            headers=self.headers(self.user_token),
+            headers=self.headers(self.admin_token),
             json={
                 "name": "X",
                 "category": "not valid",
