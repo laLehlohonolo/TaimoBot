@@ -312,6 +312,67 @@ def research_readiness_snapshot(user=Depends(current_user)):
     }
 
 
+
+@router.get("/{candidate_id}/performance")
+def candidate_paper_performance(candidate_id: str, user=Depends(current_user)):
+    """Read-only paper-trade attribution; currency results remain separated."""
+    require_admin(user)
+    with get_connection() as connection:
+        candidate = connection.execute(
+            "SELECT candidate_id, name, status FROM brain_strategy_candidates WHERE candidate_id = ?",
+            (candidate_id,),
+        ).fetchone()
+        if candidate is None:
+            raise HTTPException(status_code=404, detail="Strategy candidate not found.")
+        rows = connection.execute(
+            """
+            SELECT
+                COALESCE(pa.settlement_currency, 'UNKNOWN') AS currency,
+                COUNT(*) AS trade_count,
+                SUM(CASE WHEN t.status = 'OPEN' THEN 1 ELSE 0 END) AS open_trade_count,
+                SUM(CASE WHEN t.status = 'CLOSED' THEN 1 ELSE 0 END) AS closed_trade_count,
+                COALESCE(SUM(CASE WHEN t.status = 'CLOSED' THEN t.realized_pnl ELSE 0 END), 0) AS net_realized_pnl,
+                COALESCE(SUM(CASE WHEN t.status = 'CLOSED' THEN t.gross_realized_pnl ELSE 0 END), 0) AS gross_realized_pnl,
+                COALESCE(SUM(CASE WHEN t.status = 'CLOSED' THEN
+                    t.spread_cost + t.commission_cost + t.swap_cost + t.other_costs
+                    ELSE 0 END), 0) AS recorded_close_costs,
+                SUM(CASE WHEN t.cost_provenance_status <> 'ACTUAL' THEN 1 ELSE 0 END) AS trades_without_actual_costs,
+                SUM(CASE WHEN t.copied_from_trade_id IS NULL THEN 1 ELSE 0 END) AS source_trade_count,
+                SUM(CASE WHEN t.copied_from_trade_id IS NOT NULL THEN 1 ELSE 0 END) AS copied_trade_count
+            FROM trades AS t
+            JOIN paper_accounts AS pa ON pa.account_id = t.account_id
+            WHERE t.strategy_candidate_id = ?
+            GROUP BY COALESCE(pa.settlement_currency, 'UNKNOWN')
+            ORDER BY currency
+            """,
+            (candidate_id,),
+        ).fetchall()
+        unlinked = connection.execute(
+            """
+            SELECT COUNT(*) AS count
+            FROM trades
+            WHERE strategy_candidate_id IS NULL
+              AND status = 'CLOSED'
+            """
+        ).fetchone()
+    return {
+        "candidate": dict(candidate),
+        "paper_performance_by_currency": [dict(row) for row in rows],
+        "closed_unattributed_trade_count": unlinked["count"],
+        "performance_is_complete": False,
+        "limitations": [
+            "Only paper trades explicitly linked to this candidate are included.",
+            "Historical trades without a candidate ID remain unattributed.",
+            "Results are separated by settlement currency and must not be combined.",
+            "Trades with estimated or unknown close-cost provenance are not fully cost-verified.",
+            "Paper results do not establish future or live-market performance.",
+        ],
+        "read_only": True,
+        "signals_generated": False,
+        "orders_created": False,
+    }
+
+
 @router.get("/{candidate_id}")
 def get_candidate(candidate_id: str, user=Depends(current_user)):
     require_admin(user)
