@@ -3179,5 +3179,46 @@ class PaperTradingTests(unittest.TestCase):
         self.assertIn("Rejected strategy candidates", trade_response.json()["detail"])
 
 
+    def test_candidate_market_data_readiness_fails_closed_without_verified_data(self):
+        candidate_response = self.client.post(
+            "/admin/brain/strategy-candidates",
+            json={
+                "name": "Market readiness test candidate",
+                "hypothesis": "A test hypothesis requiring independently verified historical market data.",
+                "instruments": ["XAUUSD"],
+                "timeframes": ["M5"],
+                "market_conditions": "Only assess with reliable historical market data and sessions.",
+                "entry_logic": "Enter after a confirmed trend continuation and pullback trigger.",
+                "exit_logic": "Exit at stop loss or target after all transaction costs are accounted for.",
+                "invalidation_logic": "Invalidate if the market regime contradicts the hypothesis.",
+                "risk_notes": "Research only; no strategy execution or promotion is permitted.",
+            },
+        )
+        self.assertEqual(candidate_response.status_code, 201)
+        candidate_id = candidate_response.json()["candidate_id"]
+
+        response = self.client.get(
+            f"/admin/brain/strategy-candidates/{candidate_id}/market-data-readiness"
+        )
+        self.assertEqual(response.status_code, 200)
+        report = response.json()
+        self.assertEqual(report["readiness_summary"]["segment_count"], 1)
+        self.assertEqual(report["readiness_summary"]["backtest_ready_segment_count"], 0)
+        self.assertEqual(report["readiness_summary"]["walk_forward_ready_segment_count"], 0)
+        segment = report["market_data_segments"][0]
+        self.assertEqual(segment["symbol"], "XAUUSD")
+        self.assertEqual(segment["timeframe"], "M5")
+        self.assertFalse(segment["backtest_input_ready"])
+        self.assertFalse(segment["walk_forward_ready"])
+        self.assertIn("NO_MARKET_OBSERVATIONS", segment["reasons"])
+        self.assertIn("SOURCE_PROVENANCE_UNVERIFIED", segment["reasons"])
+        self.assertFalse(report["policy"]["readiness_endpoint_never_authorizes_backtests_or_execution"] is False)
+        self.assertTrue(report["read_only"])
+        self.assertFalse(report["backtests_run"])
+        self.assertFalse(report["signals_generated"])
+        self.assertFalse(report["orders_created"])
+        self.assertFalse(report["strategy_promoted"])
+
+
 if __name__ == "__main__":
     unittest.main()
