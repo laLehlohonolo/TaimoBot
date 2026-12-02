@@ -3220,5 +3220,59 @@ class PaperTradingTests(unittest.TestCase):
         self.assertFalse(report["strategy_promoted"])
 
 
+
+    def test_candidate_validation_plan_is_chronological_admin_only_and_fail_closed(self):
+        candidate_response = self.client.post(
+            "/admin/brain/strategy-candidates",
+            json={
+                "name": "Chronological validation plan candidate",
+                "hypothesis": "A testable momentum continuation hypothesis requiring verified data.",
+                "instruments": ["XAUUSD"],
+                "timeframes": ["M5"],
+                "market_conditions": "Only evaluate during verified and correctly modelled sessions.",
+                "entry_logic": "Enter after a confirmed continuation signal and controlled pullback.",
+                "exit_logic": "Exit on predefined invalidation or target after transaction costs.",
+                "invalidation_logic": "Invalidate when independent evidence contradicts the hypothesis.",
+                "risk_notes": "Research only; no backtests or execution are authorized.",
+            },
+        )
+        self.assertEqual(candidate_response.status_code, 201)
+        candidate_id = candidate_response.json()["candidate_id"]
+        path = f"/admin/brain/strategy-candidates/{candidate_id}/validation-plan"
+        participant = register_user(
+            "validation-plan-participant@taimobot.local",
+            "ParticipantPassphrase-2026-Secure!",
+        )
+        participant_session = create_session(participant["user_id"])
+        participant_client = TestClient(app)
+        participant_client.headers.update({
+            "Authorization": "Bearer " + participant_session["access_token"]
+        })
+        try:
+            self.assertEqual(participant_client.get(path).status_code, 403)
+        finally:
+            participant_client.close()
+        response = self.client.get(path)
+        self.assertEqual(response.status_code, 200, response.text)
+        report = response.json()
+        self.assertEqual(report["validation_status"], "BLOCKED")
+        self.assertIn("MARKET_DATA_NOT_READY", report["blockers"])
+        design = report["temporal_design"]
+        self.assertEqual(design["split_order"], ["TRAIN", "VALIDATION", "FINAL_HOLDOUT"])
+        self.assertEqual(design["split_method"], "STRICT_CHRONOLOGICAL")
+        self.assertFalse(design["shuffle_allowed"])
+        self.assertIsNone(design["exact_boundaries"])
+        self.assertEqual(design["boundary_status"], "NOT_COMPUTED")
+        self.assertTrue(design["purge_embargo"]["required"])
+        self.assertIsNone(design["purge_embargo"]["duration"])
+        self.assertTrue(report["leakage_controls"]["future_observations_excluded"])
+        self.assertFalse(report["gates"]["backtest_execution_authorized"])
+        self.assertFalse(report["gates"]["walk_forward_execution_authorized"])
+        self.assertFalse(report["gates"]["strategy_promotion_authorized"])
+        self.assertFalse(report["gates"]["live_execution_enabled"])
+        self.assertTrue(report["read_only"])
+        self.assertFalse(report["backtests_run"])
+
+
 if __name__ == "__main__":
     unittest.main()
