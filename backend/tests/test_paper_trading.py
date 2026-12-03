@@ -2790,9 +2790,24 @@ class PaperTradingTests(unittest.TestCase):
 
         self.assertEqual(sync.status_code, 200)
         self.assertEqual(sync.json()["inserted_count"], 2)
+        sync_id = sync.json()["observations"][0]["sync_audit_id"]
+        audit_response = self.client.get(
+            "/admin/market-observations/sync-audit",
+            params={"limit": 10},
+        )
+        self.assertEqual(audit_response.status_code, 200)
+        audit_payload = audit_response.json()
+        audit_row = next(row for row in audit_payload["syncs"] if row["sync_id"] == sync_id)
+        self.assertEqual(audit_row["transport_evidence_count"], 2)
+        self.assertEqual(audit_row["active_symbols_evidence_count"], 1)
+        self.assertEqual(audit_row["candle_evidence_count"], 1)
+        self.assertEqual(audit_row["normalized_payload_digest_count"], 1)
+        self.assertEqual(audit_payload["source_authenticity"], "NOT_CRYPTOGRAPHICALLY_VERIFIED")
+        self.assertFalse(audit_payload["backtest_eligible"])
+        self.assertFalse(audit_payload["live_execution_enabled"])
         evidence_response = self.client.get(
             "/admin/market-observations/transport-evidence",
-            params={"sync_id": sync.json()["observations"][0]["sync_audit_id"]},
+            params={"sync_id": sync_id},
         )
         self.assertEqual(evidence_response.status_code, 200)
         evidence_rows = evidence_response.json()["evidence"]
