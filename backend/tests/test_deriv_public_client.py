@@ -274,6 +274,17 @@ class DerivPublicClientTests(unittest.IsolatedAsyncioTestCase):
             self.assertGreater(item["response_bytes"], 0)
             self.assertLessEqual(item["request_started_at"], item["request_sent_at"])
             self.assertLessEqual(item["request_sent_at"], item["response_received_at"])
+        evidence_id = evidence[0]["evidence_id"]
+        with self.assertRaises(sqlite3.IntegrityError):
+            connection.execute(
+                "UPDATE market_transport_evidence SET response_bytes = response_bytes + 1 WHERE evidence_id = ?",
+                (evidence_id,),
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            connection.execute(
+                "DELETE FROM market_transport_evidence WHERE evidence_id = ?",
+                (evidence_id,),
+            )
         connection.close()
 
     async def test_discover_and_store_is_idempotent_and_never_execution_eligible(self):
