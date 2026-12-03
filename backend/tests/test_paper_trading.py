@@ -3462,5 +3462,54 @@ class PaperTradingTests(unittest.TestCase):
         self.assertFalse(response.json()["orders_created"])
 
 
+
+
+    def test_deriv_public_provider_readiness_reports_no_message_authentication(self):
+        configured = {
+            "provider_id": "deriv",
+            "configuration_status": "CONFIGURED",
+            "trusted_configuration": {
+                "provider_id": "deriv",
+                "source_verified": True,
+                "symbol_mapping_verified": True,
+                "provenance_verified": True,
+                "broker_specification_verified": True,
+            },
+            "evidence_adapter_status": "NOT_IMPLEMENTED",
+            "execution_eligible": False,
+            "signals_generated": False,
+            "orders_submitted": False,
+        }
+        with patch(
+            "app.market_provider_registry.load_market_provider_configuration",
+            return_value=configured,
+        ):
+            response = self.client.get(
+                "/admin/brain/strategy-candidates/provider-readiness"
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        report = response.json()
+        assessment = report["authentication_assessment"]
+        self.assertEqual(assessment["authentication_model"], "PUBLIC_NO_AUTH")
+        self.assertEqual(assessment["transport_security"], "WSS_TLS")
+        self.assertEqual(
+            assessment["provider_message_signature"], "NOT_DOCUMENTED"
+        )
+        self.assertEqual(
+            assessment["source_authenticity"],
+            "NOT_CRYPTOGRAPHICALLY_VERIFIED",
+        )
+        self.assertFalse(assessment["provider_signature_verification_supported"])
+        self.assertFalse(assessment["trust_eligible"])
+        self.assertFalse(assessment["execution_eligible"])
+        self.assertFalse(report["trust_verified"])
+        self.assertFalse(report["gates"]["market_data_trusted"])
+        self.assertFalse(report["gates"]["backtests_enabled"])
+        self.assertFalse(report["gates"]["signals_generated"])
+        self.assertFalse(report["gates"]["orders_submitted"])
+        self.assertFalse(report["gates"]["live_execution_enabled"])
+
+
 if __name__ == "__main__":
     unittest.main()
