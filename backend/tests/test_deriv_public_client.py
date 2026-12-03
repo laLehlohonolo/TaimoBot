@@ -330,6 +330,15 @@ class DerivPublicClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second["inserted_count"], 0)
         self.assertEqual(second["duplicate_count"], 2)
         self.assertEqual(len(list_market_observations(connection)), 2)
+        evidence_rows = connection.execute(
+            "SELECT sync_id, COUNT(*) AS evidence_count FROM market_transport_evidence GROUP BY sync_id ORDER BY sync_id"
+        ).fetchall()
+        self.assertEqual(len(evidence_rows), 2)
+        self.assertEqual([row["evidence_count"] for row in evidence_rows], [2, 2])
+        self.assertEqual(
+            connection.execute("SELECT COUNT(*) FROM market_transport_evidence").fetchone()[0],
+            4,
+        )
         connection.close()
 
     async def test_database_failure_rolls_back_entire_candle_batch(self):
