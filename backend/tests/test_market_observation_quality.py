@@ -276,5 +276,77 @@ class MarketObservationQualityRegressionTests(unittest.TestCase):
             )
 
 
+    def test_equivalent_timezone_offsets_are_canonicalized_to_one_observation(self):
+        first = save_market_observation(
+            self.connection,
+            {
+                "symbol": "1HZ100V",
+                "timeframe": "M1",
+                "timestamp": "2026-12-02T12:00:00+02:00",
+                "open": 100,
+                "high": 102,
+                "low": 99,
+                "close": 101,
+                "volume": 0,
+                "source": "deriv",
+            },
+        )
+        duplicate = save_market_observation(
+            self.connection,
+            {
+                "symbol": "1HZ100V",
+                "timeframe": "M1",
+                "timestamp": "2026-12-02T10:00:00Z",
+                "open": 100,
+                "high": 102,
+                "low": 99,
+                "close": 101,
+                "volume": 0,
+                "source": "deriv",
+            },
+        )
+        self.assertTrue(first["inserted"])
+        self.assertFalse(duplicate["inserted"])
+        self.assertEqual(first["timestamp"], "2026-12-02T10:00:00+00:00")
+        self.assertEqual(duplicate["timestamp"], "2026-12-02T10:00:00+00:00")
+        count = self.connection.execute(
+            "SELECT COUNT(*) FROM market_observations"
+        ).fetchone()[0]
+        self.assertEqual(count, 1)
+
+    def test_duplicate_observation_does_not_overwrite_original_candle(self):
+        first = {
+            "symbol": "1HZ100V",
+            "timeframe": "M1",
+            "timestamp": "2026-12-02T10:00:00Z",
+            "open": 100,
+            "high": 102,
+            "low": 99,
+            "close": 101,
+            "volume": 0,
+            "source": "deriv",
+        }
+        second = {**first, "open": 110, "high": 112, "low": 109, "close": 111}
+        self.assertTrue(save_market_observation(self.connection, first)["inserted"])
+        self.assertFalse(save_market_observation(self.connection, second)["inserted"])
+        stored = self.connection.execute(
+            "SELECT open, high, low, close FROM market_observations"
+        ).fetchone()
+        self.assertEqual(tuple(stored), (100.0, 102.0, 99.0, 101.0))
+
+    def test_market_observation_history_rejects_update_and_delete(self):
+        self.add_candle("2026-12-02T10:00:00Z")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "append-only"):
+            self.connection.execute(
+                "UPDATE market_observations SET close = 105"
+            )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "append-only"):
+            self.connection.execute("DELETE FROM market_observations")
+        count = self.connection.execute(
+            "SELECT COUNT(*) FROM market_observations"
+        ).fetchone()[0]
+        self.assertEqual(count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
