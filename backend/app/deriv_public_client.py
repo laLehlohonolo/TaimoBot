@@ -8,7 +8,7 @@ import hashlib
 import json
 import math
 from uuid import uuid4
-from datetime import datetime
+from datetime import datetime, timezone
 
 import websockets
 from websockets.exceptions import ConnectionClosed
@@ -38,6 +38,7 @@ class DerivPublicMarketDataClient:
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(float(timeout)) or timeout <= 0:
             raise ValueError("timeout must be a positive number.")
         self.timeout = float(timeout)
+        self.transport_evidence = []
 
     async def _request(self, payload, expected_msg_type, request_id):
         """Retry only transient transport failures within a finite total deadline."""
@@ -82,12 +83,14 @@ class DerivPublicMarketDataClient:
 
     async def _request_once(self, payload, expected_msg_type, request_id):
         """Open one public socket, issue one read-only request, and close it."""
+        request_started_at = datetime.now(timezone.utc).isoformat()
         async with websockets.connect(
             DERIV_PUBLIC_WS_URL,
             open_timeout=self.timeout,
             close_timeout=min(1.0, self.timeout),
             ping_interval=20,
         ) as socket:
+            request_sent_at = datetime.now(timezone.utc).isoformat()
             await socket.send(json.dumps({**payload, "req_id": request_id}))
             deadline = asyncio.get_running_loop().time() + self.timeout
             while True:
@@ -109,6 +112,21 @@ class DerivPublicMarketDataClient:
                     raise RuntimeError(message)
                 if response.get("msg_type") != expected_msg_type:
                     raise ValueError("Deriv returned an unexpected response type.")
+                raw_bytes = raw if isinstance(raw, bytes) else str(raw).encode("utf-8")
+                self.transport_evidence.append({
+                    "provider_id": "deriv",
+                    "endpoint": DERIV_PUBLIC_WS_URL,
+                    "request_id": request_id,
+                    "response_type": expected_msg_type,
+                    "request_started_at": request_started_at,
+                    "request_sent_at": request_sent_at,
+                    "response_received_at": datetime.now(timezone.utc).isoformat(),
+                    "response_sha256": hashlib.sha256(raw_bytes).hexdigest(),
+                    "response_bytes": len(raw_bytes),
+                    "transport_security": "WSS_TLS",
+                    "provider_message_signature": "NOT_DOCUMENTED",
+                    "source_authenticity": "NOT_CRYPTOGRAPHICALLY_VERIFIED",
+                })
                 return response
 
     async def discover_synthetic_symbols(self):
@@ -234,8 +252,8 @@ class DerivPublicMarketDataClient:
             raise ValueError("Deriv does not currently report this symbol as active.")
         return await self.fetch_candles(normalized_symbol, timeframe, count=count)
 
-    def persist_candles(self, connection, candles, operator_user_id=None):
-        """Atomically persist candles and an immutable digest-backed sync audit row."""
+    def persist_candles(self, connection, candles, operator_user_id=None, transport_evidence=None):
+        """Atomically persist candles, sync digest, and available transport metadata."""
         if not isinstance(candles, list):
             raise ValueError("candles must be a list of normalized observations.")
         if operator_user_id is not None and (
@@ -249,6 +267,9 @@ class DerivPublicMarketDataClient:
         ).encode("utf-8")
         payload_digest = hashlib.sha256(canonical).hexdigest()
         sync_id = "deriv_sync_" + uuid4().hex
+        evidence_records = self.transport_evidence if transport_evidence is None else transport_evidence
+        if not isinstance(evidence_records, list):
+            raise ValueError("transport_evidence must be a list.")
         connection.execute("SAVEPOINT deriv_market_sync")
         try:
             results = [save_market_observation(connection, candle) for candle in candles]
@@ -276,6 +297,28 @@ class DerivPublicMarketDataClient:
                     duplicate_count, payload_digest, operator_user_id,
                 ),
             )
+            for evidence in evidence_records:
+                if not isinstance(evidence, dict):
+                    raise ValueError("Each transport evidence record must be an object.")
+                connection.execute(
+                    """
+                    INSERT INTO market_transport_evidence (
+                        evidence_id, sync_id, provider_id, endpoint, request_id,
+                        response_type, request_started_at, request_sent_at,
+                        response_received_at, response_sha256, response_bytes,
+                        transport_security, provider_message_signature, source_authenticity
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        "deriv_evidence_" + uuid4().hex, sync_id,
+                        evidence["provider_id"], evidence["endpoint"],
+                        evidence["request_id"], evidence["response_type"],
+                        evidence["request_started_at"], evidence["request_sent_at"],
+                        evidence["response_received_at"], evidence["response_sha256"],
+                        evidence["response_bytes"], evidence["transport_security"],
+                        evidence["provider_message_signature"], evidence["source_authenticity"],
+                    ),
+                )
             connection.execute("RELEASE SAVEPOINT deriv_market_sync")
         except Exception:
             connection.execute("ROLLBACK TO SAVEPOINT deriv_market_sync")
@@ -287,7 +330,7 @@ class DerivPublicMarketDataClient:
         """Compatibility helper; production routes should collect before opening the DB."""
         normalized_symbol = get_instrument(symbol)["symbol"]
         candles = await self.collect_candles(normalized_symbol, timeframe, count=count)
-        results = self.persist_candles(connection, candles)
+        results = self.persist_candles(connection, candles, transport_evidence=self.transport_evidence)
         return {
             "provider": "Deriv",
             "symbol": normalized_symbol,
