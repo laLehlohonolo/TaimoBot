@@ -2812,6 +2812,11 @@ class PaperTradingTests(unittest.TestCase):
         self.assertEqual(evidence_response.status_code, 200)
         evidence_rows = evidence_response.json()["evidence"]
         self.assertEqual(len(evidence_rows), 2)
+        self.assertEqual(
+            [row["request_id"] for row in evidence_rows],
+            [1, 2],
+            "Filtered sync evidence must be displayed in request sequence.",
+        )
         expected_digest = hashlib.sha256(
             json.dumps(candles, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
         ).hexdigest()
