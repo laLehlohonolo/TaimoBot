@@ -1,4 +1,6 @@
 
+import hashlib
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -77,7 +79,7 @@ class PaperTradingTests(unittest.TestCase):
         database.DB_PATH = self.original_db_path
         self.temp_dir.cleanup()
 
-    def _deriv_transport_evidence(self):
+    def _deriv_transport_evidence(self, candles):
         base = {
             "provider_id": "deriv",
             "endpoint": "wss://api.derivws.com/trading/v1/options/ws/public",
@@ -85,6 +87,7 @@ class PaperTradingTests(unittest.TestCase):
             "request_sent_at": "2026-11-21T11:59:59+00:00",
             "response_received_at": "2026-11-21T12:00:00+00:00",
             "response_sha256": "a" * 64,
+            "normalized_payload_sha256": None,
             "response_bytes": 128,
             "transport_security": "WSS_TLS",
             "provider_message_signature": "NOT_DOCUMENTED",
@@ -93,6 +96,9 @@ class PaperTradingTests(unittest.TestCase):
         return [
             {**base, "request_id": 1, "response_type": "active_symbols"},
             {**base, "request_id": 2, "response_type": "candles",
+             "normalized_payload_sha256": hashlib.sha256(
+                 json.dumps(candles, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+             ).hexdigest(),
              "request_started_at": "2026-11-21T12:00:01+00:00",
              "request_sent_at": "2026-11-21T12:00:02+00:00",
              "response_received_at": "2026-11-21T12:00:03+00:00"},
@@ -2680,7 +2686,7 @@ class PaperTradingTests(unittest.TestCase):
             with patch(
                 "app.main.DerivPublicMarketDataClient.__init__",
                 autospec=True,
-                side_effect=lambda instance: setattr(instance, "transport_evidence", self._deriv_transport_evidence()),
+                side_effect=lambda instance: setattr(instance, "transport_evidence", self._deriv_transport_evidence(candles)),
             ):
                 with patch(
                     "app.main.DerivPublicMarketDataClient.collect_candles",
@@ -2768,7 +2774,7 @@ class PaperTradingTests(unittest.TestCase):
         with patch(
             "app.main.DerivPublicMarketDataClient.__init__",
             autospec=True,
-            side_effect=lambda instance: setattr(instance, "transport_evidence", self._deriv_transport_evidence()),
+            side_effect=lambda instance: setattr(instance, "transport_evidence", self._deriv_transport_evidence(candles)),
         ):
             with patch(
                 "app.main.DerivPublicMarketDataClient.collect_candles",
@@ -2784,6 +2790,42 @@ class PaperTradingTests(unittest.TestCase):
 
         self.assertEqual(sync.status_code, 200)
         self.assertEqual(sync.json()["inserted_count"], 2)
+        sync_id = sync.json()["observations"][0]["sync_audit_id"]
+        audit_response = self.client.get(
+            "/admin/market-observations/sync-audit",
+            params={"limit": 10},
+        )
+        self.assertEqual(audit_response.status_code, 200)
+        audit_payload = audit_response.json()
+        audit_row = next(row for row in audit_payload["syncs"] if row["sync_id"] == sync_id)
+        self.assertEqual(audit_row["transport_evidence_count"], 2)
+        self.assertEqual(audit_row["active_symbols_evidence_count"], 1)
+        self.assertEqual(audit_row["candle_evidence_count"], 1)
+        self.assertEqual(audit_row["normalized_payload_digest_count"], 1)
+        self.assertEqual(audit_payload["source_authenticity"], "NOT_CRYPTOGRAPHICALLY_VERIFIED")
+        self.assertFalse(audit_payload["backtest_eligible"])
+        self.assertFalse(audit_payload["live_execution_enabled"])
+        evidence_response = self.client.get(
+            "/admin/market-observations/transport-evidence",
+            params={"sync_id": sync_id},
+        )
+        self.assertEqual(evidence_response.status_code, 200)
+        evidence_rows = evidence_response.json()["evidence"]
+        self.assertEqual(len(evidence_rows), 2)
+        self.assertEqual(
+            [row["request_id"] for row in evidence_rows],
+            [1, 2],
+            "Filtered sync evidence must be displayed in request sequence.",
+        )
+        expected_digest = hashlib.sha256(
+            json.dumps(candles, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+        ).hexdigest()
+        candle_evidence = next(row for row in evidence_rows if row["response_type"] == "candles")
+        active_evidence = next(row for row in evidence_rows if row["response_type"] == "active_symbols")
+        self.assertEqual(candle_evidence["normalized_payload_sha256"], expected_digest)
+        self.assertIsNone(active_evidence["normalized_payload_sha256"])
+        self.assertTrue(evidence_response.json()["read_only"])
+        self.assertFalse(evidence_response.json()["live_execution_enabled"])
         self.assertTrue(sync.json()["read_only"])
         self.assertFalse(sync.json()["execution_triggered"])
         self.assertFalse(sync.json()["signals_generated"])

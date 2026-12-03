@@ -31,12 +31,20 @@ TIMEFRAME_GRANULARITY_SECONDS = {
 DEFAULT_TIMEOUT_SECONDS = 12
 
 
+def normalized_candle_batch_digest(candles):
+    """Fingerprint the exact normalized candle batch in deterministic order."""
+    canonical = json.dumps(
+        candles, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
 def validate_transport_evidence_record(evidence):
     """Reject incomplete or internally inconsistent Deriv transport metadata."""
     required = {
         "provider_id", "endpoint", "request_id", "response_type",
         "request_started_at", "request_sent_at", "response_received_at",
-        "response_sha256", "response_bytes", "transport_security",
+        "response_sha256", "normalized_payload_sha256", "response_bytes", "transport_security",
         "provider_message_signature", "source_authenticity",
     }
     if not isinstance(evidence, dict) or set(evidence) != required:
@@ -68,6 +76,16 @@ def validate_transport_evidence_record(evidence):
     digest = evidence["response_sha256"]
     if not isinstance(digest, str) or len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest.lower()):
         raise ValueError("Transport evidence response digest must be 64 hexadecimal characters.")
+    normalized_digest = evidence["normalized_payload_sha256"]
+    if request_id == 1:
+        if normalized_digest is not None:
+            raise ValueError("Active-symbol discovery evidence cannot claim a candle payload digest.")
+    elif (
+        not isinstance(normalized_digest, str)
+        or len(normalized_digest) != 64
+        or any(ch not in "0123456789abcdef" for ch in normalized_digest.lower())
+    ):
+        raise ValueError("Candle transport evidence requires a normalized payload SHA-256 digest.")
     response_bytes = evidence["response_bytes"]
     if isinstance(response_bytes, bool) or not isinstance(response_bytes, int) or response_bytes <= 0:
         raise ValueError("Transport evidence response_bytes must be a positive integer.")
@@ -197,6 +215,7 @@ class DerivPublicMarketDataClient:
                     "request_sent_at": request_sent_at,
                     "response_received_at": datetime.now(timezone.utc).isoformat(),
                     "response_sha256": hashlib.sha256(raw_bytes).hexdigest(),
+                    "normalized_payload_sha256": None,
                     "response_bytes": len(raw_bytes),
                     "transport_security": "WSS_TLS",
                     "provider_message_signature": "NOT_DOCUMENTED",
@@ -252,6 +271,7 @@ class DerivPublicMarketDataClient:
             if previous_epoch is not None and epoch <= previous_epoch:
                 raise ValueError("Deriv candles must be strictly ordered and unique.")
             previous_epoch = epoch
+        self._bind_normalized_payload_digest(2, normalized)
         return normalized
 
     async def fetch_candle_range(self, symbol, timeframe, start_epoch, end_epoch, max_candles=500):
@@ -307,7 +327,19 @@ class DerivPublicMarketDataClient:
             if previous_epoch is not None and epoch <= previous_epoch:
                 raise ValueError("Deriv candles must be strictly ordered and unique.")
             previous_epoch = epoch
+        self._bind_normalized_payload_digest(3, normalized)
         return normalized
+
+    def _bind_normalized_payload_digest(self, request_id, normalized):
+        """Bind a candle response to the exact batch produced by its normalizer."""
+        evidence = next(
+            (item for item in reversed(self.transport_evidence)
+             if item.get("request_id") == request_id and item.get("response_type") == "candles"),
+            None,
+        )
+        if evidence is None:
+            raise ValueError("Normalized candles have no matching transport response evidence.")
+        evidence["normalized_payload_sha256"] = normalized_candle_batch_digest(normalized)
 
     async def collect_candle_range(self, symbol, timeframe, start_epoch, end_epoch, max_candles=500):
         """Verify provider symbol activity before collecting a bounded historical range."""
@@ -341,13 +373,17 @@ class DerivPublicMarketDataClient:
             raise ValueError("operator_user_id must be a non-empty user identifier.")
         # Hash the complete normalized batch in deterministic order. This is an
         # integrity fingerprint, not proof that the upstream provider is truthful.
-        canonical = json.dumps(
-            candles, sort_keys=True, separators=(",", ":"), ensure_ascii=True
-        ).encode("utf-8")
-        payload_digest = hashlib.sha256(canonical).hexdigest()
+        payload_digest = normalized_candle_batch_digest(candles)
         sync_id = "deriv_sync_" + uuid4().hex
         evidence_records = self.transport_evidence if transport_evidence is None else transport_evidence
         validate_transport_evidence_set(evidence_records)
+        candle_evidence = next(
+            item for item in evidence_records if item["response_type"] == "candles"
+        )
+        if candle_evidence["normalized_payload_sha256"] != payload_digest:
+            raise ValueError(
+                "Normalized candle batch does not match its collected transport evidence digest."
+            )
         connection.execute("SAVEPOINT deriv_market_sync")
         try:
             results = [save_market_observation(connection, candle) for candle in candles]
@@ -382,9 +418,10 @@ class DerivPublicMarketDataClient:
                     INSERT INTO market_transport_evidence (
                         evidence_id, sync_id, provider_id, endpoint, request_id,
                         response_type, request_started_at, request_sent_at,
-                        response_received_at, response_sha256, response_bytes,
-                        transport_security, provider_message_signature, source_authenticity
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        response_received_at, response_sha256, normalized_payload_sha256,
+                        response_bytes, transport_security, provider_message_signature,
+                        source_authenticity
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         "deriv_evidence_" + uuid4().hex, sync_id,
@@ -392,6 +429,7 @@ class DerivPublicMarketDataClient:
                         evidence["request_id"], evidence["response_type"],
                         evidence["request_started_at"], evidence["request_sent_at"],
                         evidence["response_received_at"], evidence["response_sha256"],
+                        evidence["normalized_payload_sha256"],
                         evidence["response_bytes"], evidence["transport_security"],
                         evidence["provider_message_signature"], evidence["source_authenticity"],
                     ),

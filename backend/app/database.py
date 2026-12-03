@@ -527,6 +527,8 @@ def ensure_market_observation_schema(connection):
             request_sent_at TEXT NOT NULL,
             response_received_at TEXT NOT NULL,
             response_sha256 TEXT NOT NULL CHECK (length(response_sha256) = 64),
+            normalized_payload_sha256 TEXT
+                CHECK (normalized_payload_sha256 IS NULL OR length(normalized_payload_sha256) = 64),
             response_bytes INTEGER NOT NULL CHECK (response_bytes > 0),
             transport_security TEXT NOT NULL CHECK (transport_security = 'WSS_TLS'),
             provider_message_signature TEXT NOT NULL
@@ -553,6 +555,26 @@ def ensure_market_observation_schema(connection):
         END;
         """
     )
+
+    # Non-destructive migration for databases created before the normalized
+    # payload binding was introduced. Historical rows remain NULL because their
+    # raw-response-to-normalized-payload relationship cannot be reconstructed.
+    transport_columns = {
+        row[1] for row in connection.execute(
+            "PRAGMA table_info(market_transport_evidence)"
+        ).fetchall()
+    }
+    if "normalized_payload_sha256" not in transport_columns:
+        connection.execute(
+            """
+            ALTER TABLE market_transport_evidence
+            ADD COLUMN normalized_payload_sha256 TEXT
+            CHECK (
+                normalized_payload_sha256 IS NULL
+                OR length(normalized_payload_sha256) = 64
+            )
+            """
+        )
 
 
 def ensure_strategy_lab_schema(connection):

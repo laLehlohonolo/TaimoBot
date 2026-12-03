@@ -42,7 +42,8 @@ class MarketIngestionAuditTests(unittest.TestCase):
             },
         ]
 
-    def evidence(self):
+    def evidence(self, candles=None):
+        candles = self.candles() if candles is None else candles
         base = {
             "provider_id": "deriv",
             "endpoint": "wss://api.derivws.com/trading/v1/options/ws/public",
@@ -50,6 +51,7 @@ class MarketIngestionAuditTests(unittest.TestCase):
             "request_sent_at": "2026-11-21T11:59:59+00:00",
             "response_received_at": "2026-11-21T12:00:00+00:00",
             "response_sha256": "a" * 64,
+            "normalized_payload_sha256": None,
             "response_bytes": 128,
             "transport_security": "WSS_TLS",
             "provider_message_signature": "NOT_DOCUMENTED",
@@ -58,6 +60,9 @@ class MarketIngestionAuditTests(unittest.TestCase):
         return [
             {**base, "request_id": 1, "response_type": "active_symbols"},
             {**base, "request_id": 2, "response_type": "candles",
+             "normalized_payload_sha256": hashlib.sha256(
+                 json.dumps(candles, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+             ).hexdigest(),
              "request_started_at": "2026-11-21T12:00:01+00:00",
              "request_sent_at": "2026-11-21T12:00:02+00:00",
              "response_received_at": "2026-11-21T12:00:03+00:00"},
@@ -88,8 +93,47 @@ class MarketIngestionAuditTests(unittest.TestCase):
         self.assertEqual(row["inserted_count"], 2)
         self.assertEqual(row["duplicate_count"], 0)
         self.assertEqual(row["payload_sha256"], expected)
+        evidence_rows = self.connection.execute(
+            """
+            SELECT request_id, response_type, normalized_payload_sha256
+            FROM market_transport_evidence WHERE sync_id = ? ORDER BY request_id
+            """,
+            (row["sync_id"],),
+        ).fetchall()
+        self.assertEqual(len(evidence_rows), 2)
+        self.assertEqual(
+            (evidence_rows[0]["request_id"], evidence_rows[0]["response_type"],
+             evidence_rows[0]["normalized_payload_sha256"]),
+            (1, "active_symbols", None),
+        )
+        self.assertEqual(
+            (evidence_rows[1]["request_id"], evidence_rows[1]["response_type"],
+             evidence_rows[1]["normalized_payload_sha256"]),
+            (2, "candles", expected),
+        )
         self.assertEqual(row["provenance_status"], "UNVERIFIED_TRANSPORT_SOURCE")
         self.assertIsNone(row["operator_user_id"])
+
+    def test_changed_normalized_batch_is_rejected_before_any_database_write(self):
+        candles = self.candles()
+        evidence = self.evidence()
+        candles[0]["close"] = 9999
+        with self.assertRaisesRegex(ValueError, "does not match its collected transport evidence"):
+            DerivPublicMarketDataClient().persist_candles(
+                self.connection, candles, transport_evidence=evidence
+            )
+        self.assertEqual(
+            self.connection.execute("SELECT COUNT(*) FROM market_observations").fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.connection.execute("SELECT COUNT(*) FROM market_ingestion_sync_audit").fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.connection.execute("SELECT COUNT(*) FROM market_transport_evidence").fetchone()[0],
+            0,
+        )
 
     def test_duplicate_batch_is_audited_without_claiming_new_inserts(self):
         client = DerivPublicMarketDataClient()
@@ -111,7 +155,7 @@ class MarketIngestionAuditTests(unittest.TestCase):
         candles = self.candles()
         candles[1]["symbol"] = "1HZ10V"
         with self.assertRaisesRegex(ValueError, "one symbol and timeframe"):
-            DerivPublicMarketDataClient().persist_candles(self.connection, candles, transport_evidence=self.evidence())
+            DerivPublicMarketDataClient().persist_candles(self.connection, candles, transport_evidence=self.evidence(candles))
         self.assertEqual(
             self.connection.execute("SELECT COUNT(*) FROM market_observations").fetchone()[0],
             0,

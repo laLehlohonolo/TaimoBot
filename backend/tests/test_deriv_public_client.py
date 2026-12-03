@@ -9,6 +9,7 @@ from app.deriv_public_client import (
     DerivPublicMarketDataClient,
     validate_transport_evidence_record,
     validate_transport_evidence_set,
+    normalized_candle_batch_digest,
 )
 from app.deriv_market_data import normalize_deriv_candle
 from app.market_observation_store import list_market_observations
@@ -81,11 +82,16 @@ class DerivPublicClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_fetch_candles_uses_history_only_and_normalizes_data(self):
         socket = FakeSocket(self.history_response())
+        client = DerivPublicMarketDataClient()
         with patch("app.deriv_public_client.websockets.connect", return_value=FakeSocketContext(socket)):
-            candles = await DerivPublicMarketDataClient().fetch_candles("1HZ100V", "M1", count=2)
+            candles = await client.fetch_candles("1HZ100V", "M1", count=2)
         self.assertEqual(len(candles), 2)
         self.assertEqual(candles[0]["source"], "deriv")
         self.assertFalse(candles[0]["execution_eligible"])
+        self.assertEqual(
+            client.transport_evidence[-1]["normalized_payload_sha256"],
+            normalized_candle_batch_digest(candles),
+        )
         self.assertEqual(socket.sent, [{
             "ticks_history": "1HZ100V", "count": 2, "end": "latest",
             "style": "candles", "granularity": 60, "req_id": 2,
@@ -95,11 +101,16 @@ class DerivPublicClientTests(unittest.IsolatedAsyncioTestCase):
         response = self.history_response()
         response["req_id"] = 3
         socket = FakeSocket(response)
+        client = DerivPublicMarketDataClient()
         with patch("app.deriv_public_client.websockets.connect", return_value=FakeSocketContext(socket)):
-            candles = await DerivPublicMarketDataClient().fetch_candle_range(
+            candles = await client.fetch_candle_range(
                 "1HZ100V", "M1", 1795256100, 1795256160, max_candles=2
             )
         self.assertEqual(len(candles), 2)
+        self.assertEqual(
+            client.transport_evidence[-1]["normalized_payload_sha256"],
+            normalized_candle_batch_digest(candles),
+        )
         self.assertEqual(socket.sent, [{
             "ticks_history": "1HZ100V", "start": 1795256100,
             "end": "1795256160", "style": "candles",
@@ -425,6 +436,7 @@ class DerivPublicClientTests(unittest.IsolatedAsyncioTestCase):
             "request_sent_at": "2026-12-03T05:00:01+00:00",
             "response_received_at": "2026-12-03T05:00:02+00:00",
             "response_sha256": "a" * 64,
+            "normalized_payload_sha256": "b" * 64,
             "response_bytes": 128,
             "transport_security": "WSS_TLS",
             "provider_message_signature": "NOT_DOCUMENTED",
@@ -442,6 +454,7 @@ class DerivPublicClientTests(unittest.IsolatedAsyncioTestCase):
             "request_sent_at": "2026-12-03T05:00:01+00:00",
             "response_received_at": "2026-12-03T05:00:02+00:00",
             "response_sha256": "a" * 64,
+            "normalized_payload_sha256": "b" * 64,
             "response_bytes": 128,
             "transport_security": "WSS_TLS",
             "provider_message_signature": "NOT_DOCUMENTED",
@@ -456,6 +469,7 @@ class DerivPublicClientTests(unittest.IsolatedAsyncioTestCase):
             ("request_sent_at", "not-a-timestamp"),
             ("response_received_at", "2026-12-03T04:59:59+00:00"),
             ("response_sha256", "not-a-digest"),
+            ("normalized_payload_sha256", "not-a-digest"),
             ("response_bytes", 0),
             ("response_bytes", True),
             ("transport_security", "PLAINTEXT"),
@@ -484,6 +498,7 @@ class DerivPublicClientTests(unittest.IsolatedAsyncioTestCase):
             "request_sent_at": "2026-12-03T05:00:01+00:00",
             "response_received_at": "2026-12-03T05:00:02+00:00",
             "response_sha256": "a" * 64,
+            "normalized_payload_sha256": None,
             "response_bytes": 128,
             "transport_security": "WSS_TLS",
             "provider_message_signature": "NOT_DOCUMENTED",
@@ -502,7 +517,7 @@ class DerivPublicClientTests(unittest.IsolatedAsyncioTestCase):
                     validate_transport_evidence_record(evidence)
 
         for request_id in (2, 3):
-            evidence = dict(valid, request_id=request_id, response_type="candles")
+            evidence = dict(valid, request_id=request_id, response_type="candles", normalized_payload_sha256="b" * 64)
             self.assertEqual(validate_transport_evidence_record(evidence), evidence)
 
 
@@ -517,6 +532,7 @@ class DerivPublicClientTests(unittest.IsolatedAsyncioTestCase):
                 "request_sent_at": sent,
                 "response_received_at": received,
                 "response_sha256": "a" * 64,
+                "normalized_payload_sha256": "b" * 64 if response_type == "candles" else None,
                 "response_bytes": 128,
                 "transport_security": "WSS_TLS",
                 "provider_message_signature": "NOT_DOCUMENTED",
