@@ -190,3 +190,4 @@ jobs:
             cat /tmp/taimobot-vite.log
             exit 1
           }
+# CI retrigger: ensure the Deriv sync evidence completeness branch receives a push validation run.
