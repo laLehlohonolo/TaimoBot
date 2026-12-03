@@ -1704,10 +1704,13 @@ def list_market_transport_evidence(
                    source_authenticity
             FROM market_transport_evidence
             WHERE (? IS NULL OR sync_id = ?)
-            ORDER BY response_received_at DESC, evidence_id DESC
+            ORDER BY
+                CASE WHEN ? IS NOT NULL THEN request_id END ASC,
+                response_received_at DESC,
+                evidence_id DESC
             LIMIT ?
             """,
-            (sync_id, sync_id, limit),
+            (sync_id, sync_id, sync_id, limit),
         ).fetchall()
     return {
         "evidence": [dict(row) for row in rows],
