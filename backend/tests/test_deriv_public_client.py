@@ -247,11 +247,33 @@ class DerivPublicClientTests(unittest.IsolatedAsyncioTestCase):
             })),
             FakeSocketContext(FakeSocket(self.history_response())),
         ]
+        client = DerivPublicMarketDataClient()
         with patch("app.deriv_public_client.websockets.connect", side_effect=contexts):
-            candles = await DerivPublicMarketDataClient().collect_candles("1HZ100V", "M1", 2)
-        results = DerivPublicMarketDataClient().persist_candles(connection, candles)
+            candles = await client.collect_candles("1HZ100V", "M1", 2)
+        results = client.persist_candles(
+            connection, candles, transport_evidence=client.transport_evidence
+        )
         self.assertEqual(sum(1 for item in results if item["inserted"]), 2)
         self.assertEqual(len(list_market_observations(connection, symbol="1HZ100V", timeframe="M1")), 2)
+        evidence = connection.execute(
+            "SELECT * FROM market_transport_evidence ORDER BY response_type"
+        ).fetchall()
+        self.assertEqual(len(evidence), 2)
+        self.assertEqual(
+            {item["response_type"] for item in evidence},
+            {"active_symbols", "candles"},
+        )
+        for item in evidence:
+            self.assertEqual(item["provider_id"], "deriv")
+            self.assertEqual(item["transport_security"], "WSS_TLS")
+            self.assertEqual(item["provider_message_signature"], "NOT_DOCUMENTED")
+            self.assertEqual(
+                item["source_authenticity"], "NOT_CRYPTOGRAPHICALLY_VERIFIED"
+            )
+            self.assertEqual(len(item["response_sha256"]), 64)
+            self.assertGreater(item["response_bytes"], 0)
+            self.assertLessEqual(item["request_started_at"], item["request_sent_at"])
+            self.assertLessEqual(item["request_sent_at"], item["response_received_at"])
         connection.close()
 
     async def test_discover_and_store_is_idempotent_and_never_execution_eligible(self):
@@ -317,11 +339,20 @@ class DerivPublicClientTests(unittest.IsolatedAsyncioTestCase):
             FakeSocketContext(FakeSocket(self.history_response())),
         ]
         with patch("app.deriv_public_client.websockets.connect", side_effect=contexts):
+            client = DerivPublicMarketDataClient()
             with self.assertRaises(sqlite3.IntegrityError):
-                await DerivPublicMarketDataClient().discover_and_store_candles(
+                await client.discover_and_store_candles(
                     connection, "1HZ100V", "M1", 2
                 )
         self.assertEqual(list_market_observations(connection), [])
+        self.assertEqual(
+            connection.execute("SELECT COUNT(*) FROM market_ingestion_sync_audit").fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            connection.execute("SELECT COUNT(*) FROM market_transport_evidence").fetchone()[0],
+            0,
+        )
         connection.close()
 
     async def test_rejects_catalogued_symbol_not_active_on_deriv(self):
