@@ -7,6 +7,7 @@ from app.database import ensure_market_observation_schema
 from app.deriv_public_client import (
     DERIV_PUBLIC_WS_URL,
     DerivPublicMarketDataClient,
+    validate_transport_evidence_record,
 )
 from app.deriv_market_data import normalize_deriv_candle
 from app.market_observation_store import list_market_observations
@@ -411,6 +412,65 @@ class DerivPublicClientTests(unittest.IsolatedAsyncioTestCase):
                 await DerivPublicMarketDataClient(timeout=0.01).fetch_candles(
                     "1HZ100V", "M1", count=1
                 )
+
+
+    def test_transport_evidence_validator_accepts_well_formed_unverified_record(self):
+        evidence = {
+            "provider_id": "deriv",
+            "endpoint": DERIV_PUBLIC_WS_URL,
+            "request_id": 2,
+            "response_type": "candles",
+            "request_started_at": "2026-12-03T05:00:00+00:00",
+            "request_sent_at": "2026-12-03T05:00:01+00:00",
+            "response_received_at": "2026-12-03T05:00:02+00:00",
+            "response_sha256": "a" * 64,
+            "response_bytes": 128,
+            "transport_security": "WSS_TLS",
+            "provider_message_signature": "NOT_DOCUMENTED",
+            "source_authenticity": "NOT_CRYPTOGRAPHICALLY_VERIFIED",
+        }
+        self.assertEqual(validate_transport_evidence_record(evidence), evidence)
+
+    def test_transport_evidence_validator_rejects_tampered_or_incomplete_records(self):
+        valid = {
+            "provider_id": "deriv",
+            "endpoint": DERIV_PUBLIC_WS_URL,
+            "request_id": 2,
+            "response_type": "candles",
+            "request_started_at": "2026-12-03T05:00:00+00:00",
+            "request_sent_at": "2026-12-03T05:00:01+00:00",
+            "response_received_at": "2026-12-03T05:00:02+00:00",
+            "response_sha256": "a" * 64,
+            "response_bytes": 128,
+            "transport_security": "WSS_TLS",
+            "provider_message_signature": "NOT_DOCUMENTED",
+            "source_authenticity": "NOT_CRYPTOGRAPHICALLY_VERIFIED",
+        }
+        mutations = [
+            ("provider_id", "other-provider"),
+            ("endpoint", "wss://example.invalid"),
+            ("request_id", True),
+            ("response_type", "buy"),
+            ("request_started_at", "2026-12-03T05:00:00"),
+            ("request_sent_at", "not-a-timestamp"),
+            ("response_received_at", "2026-12-03T04:59:59+00:00"),
+            ("response_sha256", "not-a-digest"),
+            ("response_bytes", 0),
+            ("response_bytes", True),
+            ("transport_security", "PLAINTEXT"),
+            ("provider_message_signature", "VERIFIED"),
+            ("source_authenticity", "VERIFIED"),
+        ]
+        for field, value in mutations:
+            with self.subTest(field=field, value=value):
+                evidence = dict(valid)
+                evidence[field] = value
+                with self.assertRaises(ValueError):
+                    validate_transport_evidence_record(evidence)
+        incomplete = dict(valid)
+        incomplete.pop("response_sha256")
+        with self.assertRaisesRegex(ValueError, "exactly the required fields"):
+            validate_transport_evidence_record(incomplete)
 
 
 if __name__ == "__main__":

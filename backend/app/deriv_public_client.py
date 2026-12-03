@@ -31,6 +31,54 @@ TIMEFRAME_GRANULARITY_SECONDS = {
 DEFAULT_TIMEOUT_SECONDS = 12
 
 
+def validate_transport_evidence_record(evidence):
+    """Reject incomplete or internally inconsistent Deriv transport metadata."""
+    required = {
+        "provider_id", "endpoint", "request_id", "response_type",
+        "request_started_at", "request_sent_at", "response_received_at",
+        "response_sha256", "response_bytes", "transport_security",
+        "provider_message_signature", "source_authenticity",
+    }
+    if not isinstance(evidence, dict) or set(evidence) != required:
+        raise ValueError("Transport evidence must contain exactly the required fields.")
+    if evidence["provider_id"] != "deriv":
+        raise ValueError("Transport evidence provider must be Deriv.")
+    if evidence["endpoint"] != DERIV_PUBLIC_WS_URL:
+        raise ValueError("Transport evidence endpoint is not the configured Deriv public endpoint.")
+    request_id = evidence["request_id"]
+    if isinstance(request_id, bool) or not isinstance(request_id, int) or request_id not in (1, 2, 3):
+        raise ValueError("Transport evidence request_id is invalid.")
+    if evidence["response_type"] not in ("active_symbols", "candles"):
+        raise ValueError("Transport evidence response_type is unsupported.")
+    timestamps = []
+    for field in ("request_started_at", "request_sent_at", "response_received_at"):
+        value = evidence[field]
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("Transport evidence timestamps must be non-empty ISO timestamps.")
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("Transport evidence timestamp is invalid.") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError("Transport evidence timestamps must include a timezone.")
+        timestamps.append(parsed)
+    if not timestamps[0] <= timestamps[1] <= timestamps[2]:
+        raise ValueError("Transport evidence timestamps are not monotonic.")
+    digest = evidence["response_sha256"]
+    if not isinstance(digest, str) or len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest.lower()):
+        raise ValueError("Transport evidence response digest must be 64 hexadecimal characters.")
+    response_bytes = evidence["response_bytes"]
+    if isinstance(response_bytes, bool) or not isinstance(response_bytes, int) or response_bytes <= 0:
+        raise ValueError("Transport evidence response_bytes must be a positive integer.")
+    if evidence["transport_security"] != "WSS_TLS":
+        raise ValueError("Transport evidence transport security is not recognized.")
+    if evidence["provider_message_signature"] != "NOT_DOCUMENTED":
+        raise ValueError("Deriv public-feed signature status must remain NOT_DOCUMENTED.")
+    if evidence["source_authenticity"] != "NOT_CRYPTOGRAPHICALLY_VERIFIED":
+        raise ValueError("Deriv public-feed source authenticity must remain unverified.")
+    return evidence
+
+
 class DerivPublicMarketDataClient:
     """Small request/response client restricted to public, read-only data."""
 
@@ -300,8 +348,7 @@ class DerivPublicMarketDataClient:
                 ),
             )
             for evidence in evidence_records:
-                if not isinstance(evidence, dict):
-                    raise ValueError("Each transport evidence record must be an object.")
+                validate_transport_evidence_record(evidence)
                 connection.execute(
                     """
                     INSERT INTO market_transport_evidence (
