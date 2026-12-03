@@ -236,6 +236,7 @@ class DerivPublicMarketDataClient:
 
     async def collect_candle_range(self, symbol, timeframe, start_epoch, end_epoch, max_candles=500):
         """Verify provider symbol activity before collecting a bounded historical range."""
+        self.transport_evidence.clear()
         normalized_symbol = get_instrument(symbol)["symbol"]
         active = await self.discover_synthetic_symbols()
         if normalized_symbol not in {item["symbol"] for item in active}:
@@ -246,6 +247,7 @@ class DerivPublicMarketDataClient:
 
     async def collect_candles(self, symbol, timeframe, count=100):
         """Fetch and validate provider data without holding or opening a database connection."""
+        self.transport_evidence.clear()
         normalized_symbol = get_instrument(symbol)["symbol"]
         active = await self.discover_synthetic_symbols()
         if normalized_symbol not in {item["symbol"] for item in active}:
