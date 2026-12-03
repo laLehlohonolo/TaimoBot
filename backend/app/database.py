@@ -515,6 +515,42 @@ def ensure_market_observation_schema(connection):
         BEGIN
             SELECT RAISE(ABORT, 'Market ingestion audit is append-only.');
         END;
+
+        CREATE TABLE IF NOT EXISTS market_transport_evidence (
+            evidence_id TEXT PRIMARY KEY,
+            sync_id TEXT NOT NULL,
+            provider_id TEXT NOT NULL CHECK (provider_id = 'deriv'),
+            endpoint TEXT NOT NULL,
+            request_id INTEGER NOT NULL,
+            response_type TEXT NOT NULL,
+            request_started_at TEXT NOT NULL,
+            request_sent_at TEXT NOT NULL,
+            response_received_at TEXT NOT NULL,
+            response_sha256 TEXT NOT NULL CHECK (length(response_sha256) = 64),
+            response_bytes INTEGER NOT NULL CHECK (response_bytes > 0),
+            transport_security TEXT NOT NULL CHECK (transport_security = 'WSS_TLS'),
+            provider_message_signature TEXT NOT NULL
+                CHECK (provider_message_signature = 'NOT_DOCUMENTED'),
+            source_authenticity TEXT NOT NULL
+                CHECK (source_authenticity = 'NOT_CRYPTOGRAPHICALLY_VERIFIED'),
+            FOREIGN KEY (sync_id) REFERENCES market_ingestion_sync_audit(sync_id)
+                ON DELETE RESTRICT
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_market_transport_evidence_sync
+            ON market_transport_evidence(sync_id, evidence_id);
+
+        CREATE TRIGGER IF NOT EXISTS prevent_market_transport_evidence_update
+        BEFORE UPDATE ON market_transport_evidence
+        BEGIN
+            SELECT RAISE(ABORT, 'Market transport evidence is append-only.');
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS prevent_market_transport_evidence_delete
+        BEFORE DELETE ON market_transport_evidence
+        BEGIN
+            SELECT RAISE(ABORT, 'Market transport evidence is append-only.');
+        END;
         """
     )
 
