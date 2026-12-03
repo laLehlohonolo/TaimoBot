@@ -42,10 +42,32 @@ class MarketIngestionAuditTests(unittest.TestCase):
             },
         ]
 
+    def evidence(self):
+        base = {
+            "provider_id": "deriv",
+            "endpoint": "wss://api.derivws.com/trading/v1/options/ws/public",
+            "request_started_at": "2026-11-21T11:59:58+00:00",
+            "request_sent_at": "2026-11-21T11:59:59+00:00",
+            "response_received_at": "2026-11-21T12:00:00+00:00",
+            "response_sha256": "a".repeat(64),
+            "response_bytes": 128,
+            "transport_security": "WSS_TLS",
+            "provider_message_signature": "NOT_DOCUMENTED",
+            "source_authenticity": "NOT_CRYPTOGRAPHICALLY_VERIFIED",
+        }
+        return [
+            {**base, "request_id": 1, "response_type": "active_symbols"},
+            {**base, "request_id": 2, "response_type": "candles",
+             "request_started_at": "2026-11-21T12:00:01+00:00",
+             "request_sent_at": "2026-11-21T12:00:02+00:00",
+             "response_received_at": "2026-11-21T12:00:03+00:00"},
+        ]
+
     def test_persist_writes_atomic_digest_audit_and_returns_sync_id(self):
         candles = self.candles()
         results = DerivPublicMarketDataClient().persist_candles(
-            self.connection, candles, operator_user_id=None
+            self.connection, candles, operator_user_id=None,
+            transport_evidence=self.evidence(),
         )
         self.connection.commit()
 
@@ -72,7 +94,7 @@ class MarketIngestionAuditTests(unittest.TestCase):
     def test_duplicate_batch_is_audited_without_claiming_new_inserts(self):
         client = DerivPublicMarketDataClient()
         candles = self.candles()
-        client.persist_candles(self.connection, candles)
+        client.persist_candles(self.connection, candles, transport_evidence=self.evidence())
         second = client.persist_candles(self.connection, candles)
         self.connection.commit()
 
@@ -89,7 +111,7 @@ class MarketIngestionAuditTests(unittest.TestCase):
         candles = self.candles()
         candles[1]["symbol"] = "1HZ10V"
         with self.assertRaisesRegex(ValueError, "one symbol and timeframe"):
-            DerivPublicMarketDataClient().persist_candles(self.connection, candles)
+            DerivPublicMarketDataClient().persist_candles(self.connection, candles, transport_evidence=self.evidence())
         self.assertEqual(
             self.connection.execute("SELECT COUNT(*) FROM market_observations").fetchone()[0],
             0,
@@ -112,7 +134,7 @@ class MarketIngestionAuditTests(unittest.TestCase):
 
     def test_audit_ledger_is_append_only_at_database_level(self):
         result = DerivPublicMarketDataClient().persist_candles(
-            self.connection, self.candles()
+            self.connection, self.candles(), transport_evidence=self.evidence()
         )
         sync_id = result[0]["sync_audit_id"]
         with self.assertRaisesRegex(sqlite3.IntegrityError, "append-only"):
