@@ -73,7 +73,7 @@ class FxRiskAccountCurrencyCompositionTests(unittest.TestCase):
         specs["account_currency"] = " zar "
         specs["quote_currency"] = " usd "
         fx = self.fx_snapshot(
-            pair=" usd / zar ",
+            pair=" usd/zar ",
             base_currency=" usd ",
             quote_currency=" zar ",
         )
