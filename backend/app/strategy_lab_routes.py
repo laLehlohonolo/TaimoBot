@@ -231,6 +231,11 @@ def market_provider_readiness(user=Depends(current_user)):
     from .market_provider_registry import load_market_provider_configuration
 
     configuration = load_market_provider_configuration()
+    from .market_provider_auth_policy import assess_market_data_authentication
+
+    authentication_assessment = assess_market_data_authentication(
+        configuration.get("provider_id")
+    )
     trusted = configuration.get("trusted_configuration") or {}
     verification_flags = (
         "source_verified",
@@ -245,6 +250,7 @@ def market_provider_readiness(user=Depends(current_user)):
     adapter_implemented = configuration.get("evidence_adapter_status") == "IMPLEMENTED"
     return {
         "provider_id": configuration.get("provider_id"),
+        "authentication_assessment": authentication_assessment,
         "configuration_status": configuration.get("configuration_status"),
         "configured_verification_flags": configured_flags,
         "evidence_adapter_status": configuration.get("evidence_adapter_status"),
