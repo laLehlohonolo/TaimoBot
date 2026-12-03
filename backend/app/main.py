@@ -1646,11 +1646,23 @@ def list_market_ingestion_sync_audit(
     with get_connection() as connection:
         rows = connection.execute(
             """
-            SELECT sync_id, provider_id, symbol, timeframe,
-                   received_count, inserted_count, duplicate_count,
-                   payload_sha256, operator_user_id, provenance_status, created_at
-            FROM market_ingestion_sync_audit
-            ORDER BY created_at DESC, sync_id DESC
+            SELECT sync.sync_id, sync.provider_id, sync.symbol, sync.timeframe,
+                   sync.received_count, sync.inserted_count, sync.duplicate_count,
+                   sync.payload_sha256, sync.operator_user_id, sync.provenance_status,
+                   sync.created_at,
+                   (SELECT COUNT(*) FROM market_transport_evidence evidence
+                    WHERE evidence.sync_id = sync.sync_id) AS transport_evidence_count,
+                   (SELECT COUNT(*) FROM market_transport_evidence evidence
+                    WHERE evidence.sync_id = sync.sync_id
+                      AND evidence.response_type = 'active_symbols') AS active_symbols_evidence_count,
+                   (SELECT COUNT(*) FROM market_transport_evidence evidence
+                    WHERE evidence.sync_id = sync.sync_id
+                      AND evidence.response_type = 'candles') AS candle_evidence_count,
+                   (SELECT COUNT(*) FROM market_transport_evidence evidence
+                    WHERE evidence.sync_id = sync.sync_id
+                      AND evidence.normalized_payload_sha256 IS NOT NULL) AS normalized_payload_digest_count
+            FROM market_ingestion_sync_audit sync
+            ORDER BY sync.created_at DESC, sync.sync_id DESC
             LIMIT ?
             """,
             (limit,),
@@ -1660,8 +1672,13 @@ def list_market_ingestion_sync_audit(
         "count": len(rows),
         "read_only": True,
         "payload_digest_is_not_provider_authentication": True,
+        "source_authenticity": "NOT_CRYPTOGRAPHICALLY_VERIFIED",
+        "transport_evidence_summary_available": True,
         "backtest_eligible": False,
         "execution_triggered": False,
+        "signals_generated": False,
+        "orders_created": False,
+        "live_execution_enabled": False,
     }
 
 
