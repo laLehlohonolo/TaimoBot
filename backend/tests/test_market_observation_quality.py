@@ -348,5 +348,34 @@ class MarketObservationQualityRegressionTests(unittest.TestCase):
         self.assertEqual(count, 1)
 
 
+    def test_duplicate_identity_is_source_scoped_and_source_whitespace_is_normalized(self):
+        base = {
+            "symbol": "1HZ100V",
+            "timeframe": "M1",
+            "timestamp": "2026-12-02T10:00:00Z",
+            "open": 100,
+            "high": 102,
+            "low": 99,
+            "close": 101,
+            "volume": 0,
+            "source": "deriv",
+        }
+        first = save_market_observation(self.connection, base)
+        same_source_with_whitespace = save_market_observation(
+            self.connection, {**base, "source": "  deriv  "}
+        )
+        independent_source = save_market_observation(
+            self.connection, {**base, "source": "secondary-feed"}
+        )
+
+        self.assertTrue(first["inserted"])
+        self.assertFalse(same_source_with_whitespace["inserted"])
+        self.assertTrue(independent_source["inserted"])
+        rows = self.connection.execute(
+            "SELECT source FROM market_observations ORDER BY source"
+        ).fetchall()
+        self.assertEqual([row["source"] for row in rows], ["deriv", "secondary-feed"])
+
+
 if __name__ == "__main__":
     unittest.main()
