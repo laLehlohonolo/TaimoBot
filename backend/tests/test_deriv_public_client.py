@@ -11,7 +11,7 @@ from app.deriv_public_client import (
     validate_transport_evidence_set,
     normalized_candle_batch_digest,
 )
-from app.deriv_market_data import normalize_deriv_candle
+from app.deriv_market_data import normalize_deriv_candle, normalize_active_symbols_response
 from app.market_observation_store import list_market_observations
 
 
@@ -212,6 +212,50 @@ class DerivPublicClientTests(unittest.IsolatedAsyncioTestCase):
         with patch("app.deriv_public_client.websockets.connect", return_value=FakeSocketContext(socket)):
             with self.assertRaisesRegex(ValueError, "market metadata does not match"):
                 await DerivPublicMarketDataClient().discover_synthetic_symbols()
+
+    async def test_active_symbol_contract_rejects_invalid_required_metadata(self):
+        invalid_cases = [
+            ("pip_size", 0, "pip_size must be a finite positive number"),
+            ("pip_size", float("inf"), "pip_size must be a finite positive number"),
+            ("pip_size", True, "pip_size must be a finite positive number"),
+            ("market", "", "metadata is incomplete"),
+            ("subgroup", "   ", "metadata is incomplete"),
+            ("submarket", None, "metadata is incomplete"),
+            ("underlying_symbol_name", "", "metadata is incomplete"),
+            ("trade_count", -1, "trade_count must be a non-negative integer"),
+            ("trade_count", True, "trade_count must be a non-negative integer"),
+            ("trade_count", 1.5, "trade_count must be a non-negative integer"),
+            ("exchange_is_open", True, "exchange_is_open must be 0 or 1"),
+            ("is_trading_suspended", 2, "is_trading_suspended must be 0 or 1"),
+        ]
+        for field, value, message in invalid_cases:
+            with self.subTest(field=field, value=value):
+                record = self.active_record()
+                record[field] = value
+                with self.assertRaisesRegex(ValueError, message):
+                    normalize_active_symbols_response({
+                        "msg_type": "active_symbols",
+                        "active_symbols": [record],
+                    })
+
+    async def test_active_symbol_contract_preserves_missing_optional_type_without_fabrication(self):
+        record = self.active_record()
+        record.pop("underlying_symbol_type")
+        result = normalize_active_symbols_response({
+            "msg_type": "active_symbols",
+            "active_symbols": [record],
+        })
+        self.assertEqual(len(result), 1)
+        self.assertIsNone(result[0]["underlying_symbol_type"])
+        self.assertEqual(
+            result[0]["missing_provider_metadata"],
+            ["underlying_symbol_type"],
+        )
+        self.assertEqual(
+            result[0]["provider_metadata_status"],
+            "INCOMPLETE_PROVIDER_RESPONSE",
+        )
+        self.assertFalse(result[0]["execution_eligible"])
 
     async def test_rejects_non_deriv_symbols_invalid_timeframes_and_counts_before_network(self):
         client = DerivPublicMarketDataClient()
