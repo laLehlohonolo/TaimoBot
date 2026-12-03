@@ -2790,6 +2790,22 @@ class PaperTradingTests(unittest.TestCase):
 
         self.assertEqual(sync.status_code, 200)
         self.assertEqual(sync.json()["inserted_count"], 2)
+        evidence_response = self.client.get(
+            "/admin/market-observations/transport-evidence",
+            params={"sync_id": sync.json()["observations"][0]["sync_audit_id"]},
+        )
+        self.assertEqual(evidence_response.status_code, 200)
+        evidence_rows = evidence_response.json()["evidence"]
+        self.assertEqual(len(evidence_rows), 2)
+        expected_digest = hashlib.sha256(
+            json.dumps(candles, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+        ).hexdigest()
+        candle_evidence = next(row for row in evidence_rows if row["response_type"] == "candles")
+        active_evidence = next(row for row in evidence_rows if row["response_type"] == "active_symbols")
+        self.assertEqual(candle_evidence["normalized_payload_sha256"], expected_digest)
+        self.assertIsNone(active_evidence["normalized_payload_sha256"])
+        self.assertTrue(evidence_response.json()["read_only"])
+        self.assertFalse(evidence_response.json()["live_execution_enabled"])
         self.assertTrue(sync.json()["read_only"])
         self.assertFalse(sync.json()["execution_triggered"])
         self.assertFalse(sync.json()["signals_generated"])
