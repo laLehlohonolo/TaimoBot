@@ -228,6 +228,39 @@ class MarketObservationQualityRegressionTests(unittest.TestCase):
         self.assertEqual(report["status"], "FRESH")
         self.assertFalse(report["execution_eligible"])
 
+
+    def test_quality_diagnostics_apply_source_symbol_and_timeframe_filters_together(self):
+        self.add_candle("2026-12-02T11:58:00+00:00", symbol="1HZ100V", timeframe="M1", source="deriv")
+        self.add_candle("2026-12-02T11:59:00+00:00", symbol="1HZ100V", timeframe="M1", source="deriv")
+        self.add_candle("2026-12-02T12:05:00+00:00", symbol="R_100", timeframe="M1", source="deriv")
+        self.add_candle("2026-12-02T12:10:00+00:00", symbol="1HZ100V", timeframe="M5", source="deriv")
+        self.add_candle("2026-12-02T12:15:00+00:00", symbol="1HZ100V", timeframe="M1", source="manual-import")
+        report = inspect_market_observation_quality(
+            self.connection, "1HZ100V", "M1",
+            now=datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(report["observation_count"], 2)
+        self.assertEqual(report["latest_timestamp"], "2026-12-02T11:59:00+00:00")
+        self.assertEqual(report["status"], "FRESH")
+        self.assertFalse(report["future_data"])
+        self.assertFalse(report["execution_eligible"])
+
+    def test_future_observation_in_requested_series_blocks_otherwise_fresh_series(self):
+        self.add_candle("2026-12-02T11:59:00+00:00")
+        self.add_candle("2026-12-02T12:02:00+00:00")
+        report = inspect_market_observation_quality(
+            self.connection, "1HZ100V", "M1",
+            now=datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(report["observation_count"], 2)
+        self.assertEqual(report["latest_timestamp"], "2026-12-02T12:02:00+00:00")
+        self.assertEqual(report["status"], "FUTURE_DATA")
+        self.assertTrue(report["stale"])
+        self.assertTrue(report["future_data"])
+        self.assertEqual(report["future_observation_count"], 1)
+        self.assertEqual(report["future_by_seconds"], 120)
+        self.assertFalse(report["execution_eligible"])
+
     def test_diagnostic_rejects_naive_reference_time(self):
         with self.assertRaisesRegex(ValueError, "include a timezone"):
             inspect_market_observation_quality(
