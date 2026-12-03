@@ -19,7 +19,7 @@ class AuthenticatedMarketEvidenceContractTests(unittest.TestCase):
         request_id = overrides.get("request_id", "request-001")
         issued_at = overrides.get("issued_at", self.now.isoformat())
         payload = overrides.get("payload", self.payload)
-        message = b"\\n".join((provider_id.encode("utf-8"), request_id.encode("utf-8"), issued_at.encode("utf-8"), canonical_payload_bytes(payload)))
+        message = b"\n".join((provider_id.encode("utf-8"), request_id.encode("utf-8"), issued_at.encode("utf-8"), canonical_payload_bytes(payload)))
         signature = hmac.new(self.secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
         return {"provider_id": provider_id, "request_id": request_id, "issued_at": issued_at, "payload": payload, "signature": signature}
 
