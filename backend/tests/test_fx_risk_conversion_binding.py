@@ -70,7 +70,7 @@ class FxRiskConversionBindingTests(unittest.TestCase):
         self.assertAlmostEqual(result["monetary_risk"], 5.58)
 
     def test_increasing_fx_ask_increases_account_currency_risk_proportionally(self):
-        lower = self.calculate(fx=self.fx_snapshot(ask=18.00))
+        lower = self.calculate(fx=self.fx_snapshot(bid=17.90, ask=18.00))
         higher = self.calculate(fx=self.fx_snapshot(ask=20.00))
         self.assertAlmostEqual(higher["monetary_risk"] / lower["monetary_risk"], 20.0 / 18.0)
 
