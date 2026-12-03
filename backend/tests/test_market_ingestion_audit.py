@@ -42,7 +42,8 @@ class MarketIngestionAuditTests(unittest.TestCase):
             },
         ]
 
-    def evidence(self):
+    def evidence(self, candles=None):
+        candles = self.candles() if candles is None else candles
         base = {
             "provider_id": "deriv",
             "endpoint": "wss://api.derivws.com/trading/v1/options/ws/public",
@@ -60,7 +61,7 @@ class MarketIngestionAuditTests(unittest.TestCase):
             {**base, "request_id": 1, "response_type": "active_symbols"},
             {**base, "request_id": 2, "response_type": "candles",
              "normalized_payload_sha256": hashlib.sha256(
-                 json.dumps(self.candles(), sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+                 json.dumps(candles, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
              ).hexdigest(),
              "request_started_at": "2026-11-21T12:00:01+00:00",
              "request_sent_at": "2026-11-21T12:00:02+00:00",
@@ -154,7 +155,7 @@ class MarketIngestionAuditTests(unittest.TestCase):
         candles = self.candles()
         candles[1]["symbol"] = "1HZ10V"
         with self.assertRaisesRegex(ValueError, "one symbol and timeframe"):
-            DerivPublicMarketDataClient().persist_candles(self.connection, candles, transport_evidence=self.evidence())
+            DerivPublicMarketDataClient().persist_candles(self.connection, candles, transport_evidence=self.evidence(candles))
         self.assertEqual(
             self.connection.execute("SELECT COUNT(*) FROM market_observations").fetchone()[0],
             0,
