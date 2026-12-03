@@ -5,6 +5,8 @@ from datetime import datetime, timedelta, timezone
 from app.database import ensure_market_observation_schema
 from app.market_observation_store import (
     inspect_market_observation_quality,
+    inspect_market_observation_coverage,
+    list_market_observations,
     save_market_observation,
 )
 
@@ -375,6 +377,85 @@ class MarketObservationQualityRegressionTests(unittest.TestCase):
             "SELECT source FROM market_observations ORDER BY source"
         ).fetchall()
         self.assertEqual([row["source"] for row in rows], ["deriv", "secondary-feed"])
+
+
+    def test_history_is_newest_first_and_filters_symbol_and_timeframe_together(self):
+        self.add_candle("2026-12-02T11:58:00Z", symbol="1HZ100V", timeframe="M1")
+        self.add_candle("2026-12-02T11:59:00Z", symbol="1HZ100V", timeframe="M1")
+        self.add_candle("2026-12-02T11:55:00Z", symbol="1HZ100V", timeframe="M5")
+        self.add_candle("2026-12-02T11:57:00Z", symbol="R_100", timeframe="M1")
+
+        rows = list_market_observations(
+            self.connection, symbol="1HZ100V", timeframe="M1", limit=10
+        )
+        self.assertEqual(
+            [row["timestamp"] for row in rows],
+            ["2026-12-02T11:59:00+00:00", "2026-12-02T11:58:00+00:00"],
+        )
+        self.assertTrue(all(row["symbol"] == "1HZ100V" for row in rows))
+        self.assertTrue(all(row["timeframe"] == "M1" for row in rows))
+        self.assertTrue(all(row["execution_eligible"] is False for row in rows))
+
+    def test_history_limit_accepts_one_and_one_thousand(self):
+        self.add_candle("2026-12-02T11:58:00Z")
+        self.add_candle("2026-12-02T11:59:00Z")
+        self.assertEqual(len(list_market_observations(self.connection, limit=1)), 1)
+        self.assertEqual(len(list_market_observations(self.connection, limit=1000)), 2)
+
+    def test_history_rejects_limits_outside_range_and_boolean_values(self):
+        for limit in (0, -1, 1001, True, False, 1.5, "10", None):
+            with self.subTest(limit=limit):
+                with self.assertRaisesRegex(ValueError, "integer between 1 and 1000"):
+                    list_market_observations(self.connection, limit=limit)
+
+    def test_coverage_reports_single_observation_as_insufficient_span(self):
+        self.add_candle("2026-12-02T11:59:00Z", source="deriv")
+        report = inspect_market_observation_coverage(
+            self.connection, "1HZ100V", "M1"
+        )
+        self.assertEqual(report["source_count"], 1)
+        source_report = report["sources"][0]
+        self.assertEqual(source_report["coverage_status"], "INSUFFICIENT_SPAN")
+        self.assertIsNone(source_report["expected_candle_count"])
+        self.assertIsNone(source_report["coverage_percent"])
+        self.assertFalse(source_report["provenance_verified"])
+        self.assertFalse(source_report["eligible_for_backtest"])
+        self.assertFalse(source_report["execution_eligible"])
+        self.assertTrue(report["read_only"])
+        self.assertFalse(report["signals_generated"])
+        self.assertFalse(report["execution_triggered"])
+
+    def test_coverage_isolated_per_source_and_source_filter_is_normalized(self):
+        self.add_candle("2026-12-02T11:58:00Z", source="deriv")
+        self.add_candle("2026-12-02T12:00:00Z", source="deriv")
+        self.add_candle("2026-12-02T11:59:00Z", source="secondary-feed")
+        report = inspect_market_observation_coverage(
+            self.connection, "1HZ100V", "M1"
+        )
+        self.assertEqual(report["source_count"], 2)
+        by_source = {item["source"]: item for item in report["sources"]}
+        self.assertEqual(by_source["deriv"]["coverage_status"], "MEASURABLE")
+        self.assertEqual(by_source["deriv"]["expected_candle_count"], 3)
+        self.assertEqual(by_source["deriv"]["missing_candle_count"], 1)
+        self.assertEqual(by_source["deriv"]["coverage_percent"], 66.67)
+        self.assertEqual(by_source["secondary-feed"]["coverage_status"], "INSUFFICIENT_SPAN")
+
+        filtered = inspect_market_observation_coverage(
+            self.connection, "1HZ100V", "M1", source="  deriv  "
+        )
+        self.assertEqual(filtered["source_filter"], "deriv")
+        self.assertEqual(filtered["source_count"], 1)
+        self.assertEqual(filtered["sources"][0]["source"], "deriv")
+
+    def test_coverage_rejects_blank_or_oversized_source_filter(self):
+        for source in ("", "  ", "x" * 121, None):
+            if source is None:
+                continue
+            with self.subTest(source=source):
+                with self.assertRaisesRegex(ValueError, "source must contain"):
+                    inspect_market_observation_coverage(
+                        self.connection, "1HZ100V", "M1", source=source
+                    )
 
 
 if __name__ == "__main__":
