@@ -333,6 +333,8 @@ class DerivPublicMarketDataClient:
         """Atomically persist candles, sync digest, and available transport metadata."""
         if not isinstance(candles, list):
             raise ValueError("candles must be a list of normalized observations.")
+        if not candles:
+            raise ValueError("An empty market sync batch cannot be audited or persisted.")
         if operator_user_id is not None and (
             not isinstance(operator_user_id, str) or not operator_user_id.strip()
         ):
