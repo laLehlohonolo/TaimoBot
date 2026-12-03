@@ -1,4 +1,6 @@
 
+import hashlib
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -77,7 +79,7 @@ class PaperTradingTests(unittest.TestCase):
         database.DB_PATH = self.original_db_path
         self.temp_dir.cleanup()
 
-    def _deriv_transport_evidence(self):
+    def _deriv_transport_evidence(self, candles):
         base = {
             "provider_id": "deriv",
             "endpoint": "wss://api.derivws.com/trading/v1/options/ws/public",
@@ -85,6 +87,7 @@ class PaperTradingTests(unittest.TestCase):
             "request_sent_at": "2026-11-21T11:59:59+00:00",
             "response_received_at": "2026-11-21T12:00:00+00:00",
             "response_sha256": "a" * 64,
+            "normalized_payload_sha256": None,
             "response_bytes": 128,
             "transport_security": "WSS_TLS",
             "provider_message_signature": "NOT_DOCUMENTED",
@@ -93,6 +96,9 @@ class PaperTradingTests(unittest.TestCase):
         return [
             {**base, "request_id": 1, "response_type": "active_symbols"},
             {**base, "request_id": 2, "response_type": "candles",
+             "normalized_payload_sha256": hashlib.sha256(
+                 json.dumps(candles, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+             ).hexdigest(),
              "request_started_at": "2026-11-21T12:00:01+00:00",
              "request_sent_at": "2026-11-21T12:00:02+00:00",
              "response_received_at": "2026-11-21T12:00:03+00:00"},
@@ -2680,7 +2686,7 @@ class PaperTradingTests(unittest.TestCase):
             with patch(
                 "app.main.DerivPublicMarketDataClient.__init__",
                 autospec=True,
-                side_effect=lambda instance: setattr(instance, "transport_evidence", self._deriv_transport_evidence()),
+                side_effect=lambda instance: setattr(instance, "transport_evidence", self._deriv_transport_evidence(candles)),
             ):
                 with patch(
                     "app.main.DerivPublicMarketDataClient.collect_candles",
