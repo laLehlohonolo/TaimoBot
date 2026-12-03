@@ -1599,7 +1599,10 @@ async def trigger_deriv_market_sync(request: DerivMarketSyncRequest, user=Depend
         )
         # Do not hold a SQLite connection while waiting on the external WebSocket.
         with get_connection() as connection:
-            observations = client.persist_candles(connection, candles, operator_user_id=user["user_id"])
+            observations = client.persist_candles(
+                connection, candles, operator_user_id=user["user_id"],
+                transport_evidence=client.transport_evidence,
+            )
         result = {
             "provider": "Deriv",
             "symbol": instrument["symbol"],
@@ -1607,6 +1610,8 @@ async def trigger_deriv_market_sync(request: DerivMarketSyncRequest, user=Depend
             "received_count": len(candles),
             "inserted_count": sum(1 for item in observations if item["inserted"]),
             "duplicate_count": sum(1 for item in observations if not item["inserted"]),
+            "transport_evidence_count": len(client.transport_evidence),
+            "source_authenticity": "NOT_CRYPTOGRAPHICALLY_VERIFIED",
             "read_only": True,
             "execution_triggered": False,
             "signals_generated": False,
@@ -1657,6 +1662,45 @@ def list_market_ingestion_sync_audit(
         "payload_digest_is_not_provider_authentication": True,
         "backtest_eligible": False,
         "execution_triggered": False,
+    }
+
+
+@app.get("/admin/market-observations/transport-evidence")
+def list_market_transport_evidence(
+    sync_id: str | None = None,
+    limit: int = 100,
+    user=Depends(current_user),
+):
+    """Admin-only read-only transport fingerprints; never provider authentication."""
+    require_admin(user)
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+        raise HTTPException(status_code=400, detail="limit must be an integer between 1 and 500.")
+    if sync_id is not None and (not sync_id.strip() or len(sync_id) > 200):
+        raise HTTPException(status_code=400, detail="sync_id must contain 1 to 200 characters.")
+    with get_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT evidence_id, sync_id, provider_id, endpoint, request_id,
+                   response_type, request_started_at, request_sent_at,
+                   response_received_at, response_sha256, response_bytes,
+                   transport_security, provider_message_signature, source_authenticity
+            FROM market_transport_evidence
+            WHERE (? IS NULL OR sync_id = ?)
+            ORDER BY response_received_at DESC, evidence_id DESC
+            LIMIT ?
+            """,
+            (sync_id, sync_id, limit),
+        ).fetchall()
+    return {
+        "evidence": [dict(row) for row in rows],
+        "count": len(rows),
+        "read_only": True,
+        "response_digest_is_not_provider_authentication": True,
+        "source_authenticity": "NOT_CRYPTOGRAPHICALLY_VERIFIED",
+        "backtest_eligible": False,
+        "signals_generated": False,
+        "orders_created": False,
+        "live_execution_enabled": False,
     }
 
 
