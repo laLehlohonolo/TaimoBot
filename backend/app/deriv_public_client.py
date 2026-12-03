@@ -382,9 +382,10 @@ class DerivPublicMarketDataClient:
                     INSERT INTO market_transport_evidence (
                         evidence_id, sync_id, provider_id, endpoint, request_id,
                         response_type, request_started_at, request_sent_at,
-                        response_received_at, response_sha256, response_bytes,
-                        transport_security, provider_message_signature, source_authenticity
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        response_received_at, response_sha256, normalized_payload_sha256,
+                        response_bytes, transport_security, provider_message_signature,
+                        source_authenticity
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         "deriv_evidence_" + uuid4().hex, sync_id,
@@ -392,6 +393,7 @@ class DerivPublicMarketDataClient:
                         evidence["request_id"], evidence["response_type"],
                         evidence["request_started_at"], evidence["request_sent_at"],
                         evidence["response_received_at"], evidence["response_sha256"],
+                        payload_digest if evidence["response_type"] == "candles" else None,
                         evidence["response_bytes"], evidence["transport_security"],
                         evidence["provider_message_signature"], evidence["source_authenticity"],
                     ),
