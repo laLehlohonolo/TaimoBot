@@ -77,7 +77,7 @@ def verify_authenticated_market_envelope(envelope, *, provider_id, shared_secret
 
     payload_bytes = canonical_payload_bytes(payload)
     secret_bytes = shared_secret.encode("utf-8") if isinstance(shared_secret, str) else shared_secret
-    signed_message = b"\\n".join((provider_id.strip().encode("utf-8"), request_id.encode("utf-8"), issued_at.encode("utf-8"), payload_bytes))
+    signed_message = b"\n".join((provider_id.strip().encode("utf-8"), request_id.encode("utf-8"), issued_at.encode("utf-8"), payload_bytes))
     expected_signature = hmac.new(secret_bytes, signed_message, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected_signature, signature.lower()):
         raise ValueError("Authenticated market envelope signature verification failed.")
