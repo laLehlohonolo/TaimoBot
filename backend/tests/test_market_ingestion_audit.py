@@ -95,7 +95,7 @@ class MarketIngestionAuditTests(unittest.TestCase):
         client = DerivPublicMarketDataClient()
         candles = self.candles()
         client.persist_candles(self.connection, candles, transport_evidence=self.evidence())
-        second = client.persist_candles(self.connection, candles)
+        second = client.persist_candles(self.connection, candles, transport_evidence=self.evidence())
         self.connection.commit()
 
         self.assertTrue(all(not item["inserted"] for item in second))
