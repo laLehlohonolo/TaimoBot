@@ -96,6 +96,28 @@ class MarketObservationValidationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "object"):
                     normalize_market_observation(value)
 
+    def test_rejects_invalid_calendar_and_clock_timestamp_components(self):
+        invalid_timestamps = (
+            "2026-02-30T10:00:00Z",
+            "2026-13-01T10:00:00Z",
+            "2026-12-02T25:00:00Z",
+            "2026-12-02T10:00:00+25:00",
+        )
+        for timestamp in invalid_timestamps:
+            with self.subTest(timestamp=timestamp):
+                record = self.valid_record()
+                record["timestamp"] = timestamp
+                with self.assertRaisesRegex(ValueError, "valid ISO-8601"):
+                    normalize_market_observation(record)
+
+    def test_rejects_non_string_timestamp_values(self):
+        for timestamp in (None, 0, 1732184100, True, [], {}):
+            with self.subTest(timestamp=timestamp):
+                record = self.valid_record()
+                record["timestamp"] = timestamp
+                with self.assertRaisesRegex(ValueError, "ISO-8601 string with timezone"):
+                    normalize_market_observation(record)
+
 
 if __name__ == "__main__":
     unittest.main()
