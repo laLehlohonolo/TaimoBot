@@ -2774,7 +2774,7 @@ class PaperTradingTests(unittest.TestCase):
         with patch(
             "app.main.DerivPublicMarketDataClient.__init__",
             autospec=True,
-            side_effect=lambda instance: setattr(instance, "transport_evidence", self._deriv_transport_evidence()),
+            side_effect=lambda instance: setattr(instance, "transport_evidence", self._deriv_transport_evidence(candles)),
         ):
             with patch(
                 "app.main.DerivPublicMarketDataClient.collect_candles",
