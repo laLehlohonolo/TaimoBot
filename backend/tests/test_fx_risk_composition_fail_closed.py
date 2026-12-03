@@ -55,7 +55,7 @@ class FxRiskCompositionFailClosedTests(unittest.TestCase):
             self.calculate(fx=self.fx_snapshot(provider="UnapprovedFX"))
 
     def test_reversed_fx_pair_blocks_combined_calculation(self):
-        with self.assertRaisesRegex(ValueError, "pair"):
+        with self.assertRaisesRegex(ValueError, "base currency|conversion direction"):
             self.calculate(fx=self.fx_snapshot(
                 pair="ZAR/USD", base_currency="ZAR", quote_currency="USD",
                 bid=0.054, ask=0.055,
