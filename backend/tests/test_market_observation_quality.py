@@ -1,6 +1,6 @@
 import sqlite3
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.database import ensure_market_observation_schema
 from app.market_observation_store import (
@@ -18,7 +18,7 @@ class MarketObservationQualityRegressionTests(unittest.TestCase):
     def tearDown(self):
         self.connection.close()
 
-    def add_candle(self, timestamp):
+    def add_candle(self, timestamp, source="deriv"):
         save_market_observation(
             self.connection,
             {
@@ -30,7 +30,7 @@ class MarketObservationQualityRegressionTests(unittest.TestCase):
                 "low": 99,
                 "close": 101,
                 "volume": 0,
-                "source": "deriv",
+                "source": source,
             },
         )
 
@@ -99,6 +99,48 @@ class MarketObservationQualityRegressionTests(unittest.TestCase):
         self.assertFalse(report["stale"])
         self.assertEqual(report["missing_interval_count"], 1)
         self.assertEqual(report["missing_candle_count"], 2)
+
+    def test_gap_diagnostics_count_all_gaps_but_cap_returned_examples(self):
+        start = datetime(2026, 12, 2, 10, 0, tzinfo=timezone.utc)
+        # A two-minute cadence creates one missing M1 candle in each interval.
+        for index in range(53):
+            self.add_candle((start + timedelta(minutes=2 * index)).isoformat())
+        checked_at = start + timedelta(minutes=104, seconds=30)
+        report = inspect_market_observation_quality(
+            self.connection, "1HZ100V", "M1", now=checked_at,
+        )
+        self.assertEqual(report["status"], "GAPS_DETECTED")
+        self.assertEqual(report["missing_interval_count"], 52)
+        self.assertEqual(report["missing_candle_count"], 52)
+        self.assertEqual(len(report["missing_intervals"]), 50)
+        self.assertFalse(report["stale"])
+        self.assertFalse(report["execution_eligible"])
+
+    def test_unaligned_boundary_does_not_create_inferred_gap_counts(self):
+        self.add_candle("2026-12-02T11:57:00+00:00")
+        self.add_candle("2026-12-02T11:58:30+00:00")
+        self.add_candle("2026-12-02T12:00:00+00:00")
+        report = inspect_market_observation_quality(
+            self.connection, "1HZ100V", "M1",
+            now=datetime(2026, 12, 2, 12, 0, 30, tzinfo=timezone.utc),
+        )
+        self.assertEqual(report["status"], "INVALID_CADENCE")
+        self.assertEqual(report["unaligned_observation_count"], 1)
+        self.assertEqual(report["missing_interval_count"], 0)
+        self.assertEqual(report["missing_candle_count"], 0)
+        self.assertTrue(report["stale"])
+
+    def test_quality_diagnostics_are_scoped_to_deriv_source(self):
+        self.add_candle("2026-12-02T11:58:00+00:00")
+        self.add_candle("2026-12-02T11:59:00+00:00")
+        self.add_candle("2026-12-02T11:50:00+00:00", source="manual-import")
+        report = inspect_market_observation_quality(
+            self.connection, "1HZ100V", "M1",
+            now=datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(report["observation_count"], 2)
+        self.assertEqual(report["latest_timestamp"], "2026-12-02T11:59:00+00:00")
+        self.assertEqual(report["status"], "FRESH")
 
     def test_diagnostic_rejects_naive_reference_time(self):
         with self.assertRaisesRegex(ValueError, "include a timezone"):
