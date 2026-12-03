@@ -18,11 +18,11 @@ class MarketObservationQualityRegressionTests(unittest.TestCase):
     def tearDown(self):
         self.connection.close()
 
-    def add_candle(self, timestamp, source="deriv", timeframe="M1"):
+    def add_candle(self, timestamp, source="deriv", timeframe="M1", symbol="1HZ100V"):
         save_market_observation(
             self.connection,
             {
-                "symbol": "1HZ100V",
+                "symbol": symbol,
                 "timeframe": timeframe,
                 "timestamp": timestamp,
                 "open": 100,
@@ -192,6 +192,33 @@ class MarketObservationQualityRegressionTests(unittest.TestCase):
     def test_quality_diagnostics_do_not_treat_other_timeframe_future_data_as_current_series(self):
         self.add_candle("2026-12-02T12:05:00+00:00", timeframe="M5")
         self.add_candle("2026-12-02T11:59:00+00:00", timeframe="M1")
+        report = inspect_market_observation_quality(
+            self.connection, "1HZ100V", "M1",
+            now=datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(report["observation_count"], 1)
+        self.assertFalse(report["future_data"])
+        self.assertEqual(report["status"], "FRESH")
+        self.assertFalse(report["execution_eligible"])
+
+
+    def test_quality_diagnostics_are_isolated_by_requested_symbol(self):
+        self.add_candle("2026-12-02T11:58:00+00:00", symbol="1HZ100V")
+        self.add_candle("2026-12-02T11:59:00+00:00", symbol="1HZ100V")
+        self.add_candle("2026-12-02T11:40:00+00:00", symbol="R_100")
+        report = inspect_market_observation_quality(
+            self.connection, "1HZ100V", "M1",
+            now=datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(report["symbol"], "1HZ100V")
+        self.assertEqual(report["observation_count"], 2)
+        self.assertEqual(report["latest_timestamp"], "2026-12-02T11:59:00+00:00")
+        self.assertEqual(report["status"], "FRESH")
+        self.assertFalse(report["execution_eligible"])
+
+    def test_future_data_for_another_symbol_does_not_contaminate_requested_series(self):
+        self.add_candle("2026-12-02T12:05:00+00:00", symbol="R_100")
+        self.add_candle("2026-12-02T11:59:00+00:00", symbol="1HZ100V")
         report = inspect_market_observation_quality(
             self.connection, "1HZ100V", "M1",
             now=datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc),
