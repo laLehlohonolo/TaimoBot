@@ -1682,8 +1682,9 @@ def list_market_transport_evidence(
             """
             SELECT evidence_id, sync_id, provider_id, endpoint, request_id,
                    response_type, request_started_at, request_sent_at,
-                   response_received_at, response_sha256, response_bytes,
-                   transport_security, provider_message_signature, source_authenticity
+                   response_received_at, response_sha256, normalized_payload_sha256,
+                   response_bytes, transport_security, provider_message_signature,
+                   source_authenticity
             FROM market_transport_evidence
             WHERE (? IS NULL OR sync_id = ?)
             ORDER BY response_received_at DESC, evidence_id DESC
