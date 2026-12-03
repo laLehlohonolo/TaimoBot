@@ -3381,5 +3381,86 @@ class PaperTradingTests(unittest.TestCase):
         self.assertFalse(future_response.json()["strategy_promoted"])
 
 
+    def _create_synthetic_readiness_candidate(self, name):
+        response = self.client.post(
+            "/admin/brain/strategy-candidates",
+            json={
+                "name": name,
+                "hypothesis": "Verify persisted market observations are assessed by the real readiness route.",
+                "instruments": ["1HZ100V"],
+                "timeframes": ["M1"],
+                "market_conditions": "Use only verified, fresh, continuous provider evidence.",
+                "entry_logic": "Research-only test entry.",
+                "exit_logic": "Research-only test exit.",
+                "invalidation_logic": "Invalidate when evidence is stale or future-dated.",
+                "risk_notes": "No strategy execution or promotion.",
+            },
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()["candidate_id"]
+
+    def _persist_synthetic_readiness_candles(self, epochs):
+        from datetime import timezone
+        from app.market_observation_store import save_market_observation
+
+        with database.get_connection() as connection:
+            for index, epoch in enumerate(epochs):
+                timestamp = datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat()
+                save_market_observation(
+                    connection,
+                    {
+                        "symbol": "1HZ100V",
+                        "timeframe": "M1",
+                        "timestamp": timestamp,
+                        "open": 100 + index,
+                        "high": 102 + index,
+                        "low": 99 + index,
+                        "close": 101 + index,
+                        "volume": 0,
+                        "source": "deriv",
+                    },
+                )
+
+    def test_readiness_route_detects_stale_persisted_deriv_candles_without_mocking(self):
+        now_epoch = int(datetime.now(timezone.utc).timestamp())
+        minute = now_epoch - (now_epoch % 60)
+        self._persist_synthetic_readiness_candles([minute - 600, minute - 540])
+        candidate_id = self._create_synthetic_readiness_candidate(
+            "Persisted stale Deriv evidence regression"
+        )
+
+        response = self.client.get(
+            f"/admin/brain/strategy-candidates/{candidate_id}/market-data-readiness"
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        segment = response.json()["market_data_segments"][0]
+        self.assertEqual(segment["freshness"]["status"], "STALE")
+        self.assertIn("STALE_MARKET_OBSERVATIONS", segment["reasons"])
+        self.assertFalse(segment["backtest_input_ready"])
+        self.assertFalse(response.json()["backtests_run"])
+        self.assertFalse(response.json()["signals_generated"])
+        self.assertFalse(response.json()["orders_created"])
+
+    def test_readiness_route_detects_future_persisted_deriv_candles_without_mocking(self):
+        now_epoch = int(datetime.now(timezone.utc).timestamp())
+        minute = now_epoch - (now_epoch % 60)
+        self._persist_synthetic_readiness_candles([minute + 60, minute + 120])
+        candidate_id = self._create_synthetic_readiness_candidate(
+            "Persisted future Deriv evidence regression"
+        )
+
+        response = self.client.get(
+            f"/admin/brain/strategy-candidates/{candidate_id}/market-data-readiness"
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        segment = response.json()["market_data_segments"][0]
+        self.assertEqual(segment["freshness"]["status"], "FUTURE_DATA")
+        self.assertIn("FUTURE_DATED_OBSERVATIONS", segment["reasons"])
+        self.assertFalse(segment["backtest_input_ready"])
+        self.assertFalse(response.json()["backtests_run"])
+        self.assertFalse(response.json()["signals_generated"])
+        self.assertFalse(response.json()["orders_created"])
+
+
 if __name__ == "__main__":
     unittest.main()
