@@ -77,6 +77,27 @@ class PaperTradingTests(unittest.TestCase):
         database.DB_PATH = self.original_db_path
         self.temp_dir.cleanup()
 
+    def _deriv_transport_evidence(self):
+        base = {
+            "provider_id": "deriv",
+            "endpoint": "wss://api.derivws.com/trading/v1/options/ws/public",
+            "request_started_at": "2026-11-21T11:59:58+00:00",
+            "request_sent_at": "2026-11-21T11:59:59+00:00",
+            "response_received_at": "2026-11-21T12:00:00+00:00",
+            "response_sha256": "a" * 64,
+            "response_bytes": 128,
+            "transport_security": "WSS_TLS",
+            "provider_message_signature": "NOT_DOCUMENTED",
+            "source_authenticity": "NOT_CRYPTOGRAPHICALLY_VERIFIED",
+        }
+        return [
+            {**base, "request_id": 1, "response_type": "active_symbols"},
+            {**base, "request_id": 2, "response_type": "candles",
+             "request_started_at": "2026-11-21T12:00:01+00:00",
+             "request_sent_at": "2026-11-21T12:00:02+00:00",
+             "response_received_at": "2026-11-21T12:00:03+00:00"},
+        ]
+
     def open_trade(self, order_id, risk_percent=0.5, symbol="XAUUSD"):
         return open_paper_trade(
             account_id="TEST-001",
@@ -2657,13 +2678,18 @@ class PaperTradingTests(unittest.TestCase):
 
         with patch("app.deriv_public_client.save_market_observation", side_effect=fail_second_insert):
             with patch(
-                "app.main.DerivPublicMarketDataClient.collect_candles",
-                new=AsyncMock(return_value=candles),
+                "app.main.DerivPublicMarketDataClient.__init__",
+                autospec=True,
+                side_effect=lambda instance: setattr(instance, "transport_evidence", self._deriv_transport_evidence()),
             ):
-                response = self.client.post(
-                    "/market-observations/deriv-sync",
-                    json={"symbol": "1HZ100V", "timeframe": "M1", "count": 2, "confirm_collection": True},
-                )
+                with patch(
+                    "app.main.DerivPublicMarketDataClient.collect_candles",
+                    new=AsyncMock(return_value=candles),
+                ):
+                    response = self.client.post(
+                        "/market-observations/deriv-sync",
+                        json={"symbol": "1HZ100V", "timeframe": "M1", "count": 2, "confirm_collection": True},
+                    )
 
         self.assertEqual(response.status_code, 502)
         self.assertEqual(
@@ -2740,16 +2766,21 @@ class PaperTradingTests(unittest.TestCase):
         ]
 
         with patch(
-            "app.main.DerivPublicMarketDataClient.collect_candles",
-            new=AsyncMock(return_value=candles),
+            "app.main.DerivPublicMarketDataClient.__init__",
+            autospec=True,
+            side_effect=lambda instance: setattr(instance, "transport_evidence", self._deriv_transport_evidence()),
         ):
-            sync = self.client.post(
-                "/market-observations/deriv-sync",
-                json={
-                    "symbol": "1HZ100V", "timeframe": "M1", "count": 2,
-                    "confirm_collection": True,
-                },
-            )
+            with patch(
+                "app.main.DerivPublicMarketDataClient.collect_candles",
+                new=AsyncMock(return_value=candles),
+            ):
+                sync = self.client.post(
+                    "/market-observations/deriv-sync",
+                    json={
+                        "symbol": "1HZ100V", "timeframe": "M1", "count": 2,
+                        "confirm_collection": True,
+                    },
+                )
 
         self.assertEqual(sync.status_code, 200)
         self.assertEqual(sync.json()["inserted_count"], 2)
