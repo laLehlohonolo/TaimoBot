@@ -88,6 +88,24 @@ class MarketIngestionAuditTests(unittest.TestCase):
         self.assertEqual(row["inserted_count"], 2)
         self.assertEqual(row["duplicate_count"], 0)
         self.assertEqual(row["payload_sha256"], expected)
+        evidence_rows = self.connection.execute(
+            """
+            SELECT request_id, response_type, normalized_payload_sha256
+            FROM market_transport_evidence WHERE sync_id = ? ORDER BY request_id
+            """,
+            (row["sync_id"],),
+        ).fetchall()
+        self.assertEqual(len(evidence_rows), 2)
+        self.assertEqual(
+            (evidence_rows[0]["request_id"], evidence_rows[0]["response_type"],
+             evidence_rows[0]["normalized_payload_sha256"]),
+            (1, "active_symbols", None),
+        )
+        self.assertEqual(
+            (evidence_rows[1]["request_id"], evidence_rows[1]["response_type"],
+             evidence_rows[1]["normalized_payload_sha256"]),
+            (2, "candles", expected),
+        )
         self.assertEqual(row["provenance_status"], "UNVERIFIED_TRANSPORT_SOURCE")
         self.assertIsNone(row["operator_user_id"])
 
