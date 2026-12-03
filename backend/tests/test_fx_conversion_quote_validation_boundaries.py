@@ -32,7 +32,9 @@ class FxConversionQuoteValidationBoundaryTests(unittest.TestCase):
         for value in (None, [], (), "quote", 18.51):
             with self.subTest(value=value):
                 with self.assertRaisesRegex(ValueError, "object"):
-                    self.validate(snapshot=value)
+                    validate_fx_conversion_snapshot(
+                        value, "ExampleFX", "USD", "ZAR", now=self.now
+                    )
 
     def test_each_required_quote_field_must_be_present(self):
         required = (
@@ -61,7 +63,7 @@ class FxConversionQuoteValidationBoundaryTests(unittest.TestCase):
     def test_currency_codes_must_be_distinct_three_letter_codes(self):
         for source, target in (("US", "ZAR"), ("USDD", "ZAR"), ("USD", "ZA1"), ("USD", "USD")):
             with self.subTest(source=source, target=target):
-                with self.assertRaisesRegex(ValueError, "currency"):
+                with self.assertRaisesRegex(ValueError, "three-letter|different"):
                     validate_fx_conversion_snapshot(
                         self.snapshot(), "ExampleFX", source, target, now=self.now
                     )
