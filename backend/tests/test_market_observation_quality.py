@@ -18,12 +18,12 @@ class MarketObservationQualityRegressionTests(unittest.TestCase):
     def tearDown(self):
         self.connection.close()
 
-    def add_candle(self, timestamp, source="deriv"):
+    def add_candle(self, timestamp, source="deriv", timeframe="M1"):
         save_market_observation(
             self.connection,
             {
                 "symbol": "1HZ100V",
-                "timeframe": "M1",
+                "timeframe": timeframe,
                 "timestamp": timestamp,
                 "open": 100,
                 "high": 102,
@@ -141,6 +141,39 @@ class MarketObservationQualityRegressionTests(unittest.TestCase):
         self.assertEqual(report["observation_count"], 2)
         self.assertEqual(report["latest_timestamp"], "2026-12-02T11:59:00+00:00")
         self.assertEqual(report["status"], "FRESH")
+
+
+    def test_freshness_is_allowed_at_exact_staleness_threshold(self):
+        self.add_candle("2026-12-02T11:58:00+00:00")
+        report = inspect_market_observation_quality(
+            self.connection, "1HZ100V", "M1",
+            now=datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(report["age_seconds"], report["stale_after_seconds"])
+        self.assertEqual(report["status"], "FRESH")
+        self.assertFalse(report["stale"])
+
+    def test_freshness_becomes_stale_immediately_after_threshold(self):
+        self.add_candle("2026-12-02T11:58:00+00:00")
+        report = inspect_market_observation_quality(
+            self.connection, "1HZ100V", "M1",
+            now=datetime(2026, 12, 2, 12, 0, 0, 1, tzinfo=timezone.utc),
+        )
+        self.assertGreater(report["age_seconds"], report["stale_after_seconds"])
+        self.assertEqual(report["status"], "STALE")
+        self.assertTrue(report["stale"])
+
+    def test_m5_freshness_uses_five_minute_cadence_and_staleness_window(self):
+        self.add_candle("2026-12-02T11:50:00+00:00", timeframe="M5")
+        self.add_candle("2026-12-02T11:55:00+00:00", timeframe="M5")
+        report = inspect_market_observation_quality(
+            self.connection, "1HZ100V", "M5",
+            now=datetime(2026, 12, 2, 12, 0, 30, tzinfo=timezone.utc),
+        )
+        self.assertEqual(report["status"], "FRESH")
+        self.assertEqual(report["stale_after_seconds"], 600)
+        self.assertEqual(report["missing_candle_count"], 0)
+        self.assertFalse(report["execution_eligible"])
 
     def test_diagnostic_rejects_naive_reference_time(self):
         with self.assertRaisesRegex(ValueError, "include a timezone"):
