@@ -48,8 +48,9 @@ def validate_transport_evidence_record(evidence):
     request_id = evidence["request_id"]
     if isinstance(request_id, bool) or not isinstance(request_id, int) or request_id not in (1, 2, 3):
         raise ValueError("Transport evidence request_id is invalid.")
-    if evidence["response_type"] not in ("active_symbols", "candles"):
-        raise ValueError("Transport evidence response_type is unsupported.")
+    expected_response_type = "active_symbols" if request_id == 1 else "candles"
+    if evidence["response_type"] != expected_response_type:
+        raise ValueError("Transport evidence request_id does not match its response_type.")
     timestamps = []
     for field in ("request_started_at", "request_sent_at", "response_received_at"):
         value = evidence[field]

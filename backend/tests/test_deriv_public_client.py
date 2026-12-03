@@ -473,5 +473,37 @@ class DerivPublicClientTests(unittest.IsolatedAsyncioTestCase):
             validate_transport_evidence_record(incomplete)
 
 
+    def test_transport_evidence_validator_enforces_request_response_correlation(self):
+        valid = {
+            "provider_id": "deriv",
+            "endpoint": DERIV_PUBLIC_WS_URL,
+            "request_id": 1,
+            "response_type": "active_symbols",
+            "request_started_at": "2026-12-03T05:00:00+00:00",
+            "request_sent_at": "2026-12-03T05:00:01+00:00",
+            "response_received_at": "2026-12-03T05:00:02+00:00",
+            "response_sha256": "a" * 64,
+            "response_bytes": 128,
+            "transport_security": "WSS_TLS",
+            "provider_message_signature": "NOT_DOCUMENTED",
+            "source_authenticity": "NOT_CRYPTOGRAPHICALLY_VERIFIED",
+        }
+        self.assertEqual(validate_transport_evidence_record(valid), valid)
+
+        for request_id, response_type in (
+            (1, "candles"),
+            (2, "active_symbols"),
+            (3, "active_symbols"),
+        ):
+            with self.subTest(request_id=request_id, response_type=response_type):
+                evidence = dict(valid, request_id=request_id, response_type=response_type)
+                with self.assertRaisesRegex(ValueError, "does not match"):
+                    validate_transport_evidence_record(evidence)
+
+        for request_id in (2, 3):
+            evidence = dict(valid, request_id=request_id, response_type="candles")
+            self.assertEqual(validate_transport_evidence_record(evidence), evidence)
+
+
 if __name__ == "__main__":
     unittest.main()
