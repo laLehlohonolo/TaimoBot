@@ -8,6 +8,7 @@ from app.deriv_public_client import (
     DERIV_PUBLIC_WS_URL,
     DerivPublicMarketDataClient,
     validate_transport_evidence_record,
+    validate_transport_evidence_set,
 )
 from app.deriv_market_data import normalize_deriv_candle
 from app.market_observation_store import list_market_observations
@@ -503,6 +504,47 @@ class DerivPublicClientTests(unittest.IsolatedAsyncioTestCase):
         for request_id in (2, 3):
             evidence = dict(valid, request_id=request_id, response_type="candles")
             self.assertEqual(validate_transport_evidence_record(evidence), evidence)
+
+
+    def test_transport_evidence_set_requires_discovery_and_one_candle_response(self):
+        def record(request_id, response_type, started, sent, received):
+            return {
+                "provider_id": "deriv",
+                "endpoint": DERIV_PUBLIC_WS_URL,
+                "request_id": request_id,
+                "response_type": response_type,
+                "request_started_at": started,
+                "request_sent_at": sent,
+                "response_received_at": received,
+                "response_sha256": "a" * 64,
+                "response_bytes": 128,
+                "transport_security": "WSS_TLS",
+                "provider_message_signature": "NOT_DOCUMENTED",
+                "source_authenticity": "NOT_CRYPTOGRAPHICALLY_VERIFIED",
+            }
+
+        active = record(1, "active_symbols", "2026-12-03T05:00:00+00:00",
+                        "2026-12-03T05:00:01+00:00", "2026-12-03T05:00:02+00:00")
+        candles = record(2, "candles", "2026-12-03T05:00:03+00:00",
+                         "2026-12-03T05:00:04+00:00", "2026-12-03T05:00:05+00:00")
+        self.assertEqual(validate_transport_evidence_set([active, candles]), [active, candles])
+
+        range_candles = dict(candles, request_id=3)
+        self.assertEqual(validate_transport_evidence_set([active, range_candles]), [active, range_candles])
+
+        invalid_sets = (
+            [],
+            [active],
+            [candles],
+            [active, dict(candles, request_id=1, response_type="active_symbols")],
+            [active, candles, dict(candles, request_id=3)],
+            [dict(active, response_received_at="2026-12-03T05:00:04+00:00"),
+             dict(candles, request_started_at="2026-12-03T05:00:03+00:00")],
+        )
+        for evidence_set in invalid_sets:
+            with self.subTest(evidence_set=evidence_set):
+                with self.assertRaises(ValueError):
+                    validate_transport_evidence_set(evidence_set)
 
 
 if __name__ == "__main__":

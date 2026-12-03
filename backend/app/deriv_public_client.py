@@ -80,6 +80,32 @@ def validate_transport_evidence_record(evidence):
     return evidence
 
 
+def validate_transport_evidence_set(evidence_records):
+    """Require one complete, ordered symbol-discovery + candle-request evidence set."""
+    if not isinstance(evidence_records, list) or len(evidence_records) != 2:
+        raise ValueError("A Deriv market sync requires exactly two transport evidence records.")
+    for evidence in evidence_records:
+        validate_transport_evidence_record(evidence)
+    by_request_id = {item["request_id"]: item for item in evidence_records}
+    if len(by_request_id) != len(evidence_records):
+        raise ValueError("A Deriv market sync cannot contain duplicate request IDs.")
+    if 1 not in by_request_id or not ({2, 3} & set(by_request_id)):
+        raise ValueError("A Deriv market sync requires active-symbol discovery and one candle response.")
+    if len(by_request_id) != 2:
+        raise ValueError("A Deriv market sync must contain one symbol and one candle response.")
+    active_symbols = by_request_id[1]
+    candle_evidence = by_request_id.get(2) or by_request_id.get(3)
+    active_received = datetime.fromisoformat(
+        active_symbols["response_received_at"].replace("Z", "+00:00")
+    )
+    candles_started = datetime.fromisoformat(
+        candle_evidence["request_started_at"].replace("Z", "+00:00")
+    )
+    if candles_started < active_received:
+        raise ValueError("Deriv candle request must start after active-symbol discovery completes.")
+    return evidence_records
+
+
 class DerivPublicMarketDataClient:
     """Small request/response client restricted to public, read-only data."""
 
@@ -307,6 +333,8 @@ class DerivPublicMarketDataClient:
         """Atomically persist candles, sync digest, and available transport metadata."""
         if not isinstance(candles, list):
             raise ValueError("candles must be a list of normalized observations.")
+        if not candles:
+            raise ValueError("An empty market sync batch cannot be audited or persisted.")
         if operator_user_id is not None and (
             not isinstance(operator_user_id, str) or not operator_user_id.strip()
         ):
@@ -319,8 +347,7 @@ class DerivPublicMarketDataClient:
         payload_digest = hashlib.sha256(canonical).hexdigest()
         sync_id = "deriv_sync_" + uuid4().hex
         evidence_records = self.transport_evidence if transport_evidence is None else transport_evidence
-        if not isinstance(evidence_records, list):
-            raise ValueError("transport_evidence must be a list.")
+        validate_transport_evidence_set(evidence_records)
         connection.execute("SAVEPOINT deriv_market_sync")
         try:
             results = [save_market_observation(connection, candle) for candle in candles]
