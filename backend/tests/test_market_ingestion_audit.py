@@ -49,7 +49,7 @@ class MarketIngestionAuditTests(unittest.TestCase):
             "request_started_at": "2026-11-21T11:59:58+00:00",
             "request_sent_at": "2026-11-21T11:59:59+00:00",
             "response_received_at": "2026-11-21T12:00:00+00:00",
-            "response_sha256": "a".repeat(64),
+            "response_sha256": "a" * 64,
             "response_bytes": 128,
             "transport_security": "WSS_TLS",
             "provider_message_signature": "NOT_DOCUMENTED",
