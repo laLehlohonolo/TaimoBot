@@ -175,6 +175,32 @@ class MarketObservationQualityRegressionTests(unittest.TestCase):
         self.assertEqual(report["missing_candle_count"], 0)
         self.assertFalse(report["execution_eligible"])
 
+
+    def test_quality_diagnostics_are_isolated_by_requested_timeframe(self):
+        self.add_candle("2026-12-02T11:50:00+00:00", timeframe="M5")
+        self.add_candle("2026-12-02T11:58:00+00:00", timeframe="M1")
+        self.add_candle("2026-12-02T11:59:00+00:00", timeframe="M1")
+        report = inspect_market_observation_quality(
+            self.connection, "1HZ100V", "M1",
+            now=datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(report["observation_count"], 2)
+        self.assertEqual(report["latest_timestamp"], "2026-12-02T11:59:00+00:00")
+        self.assertEqual(report["status"], "FRESH")
+        self.assertFalse(report["execution_eligible"])
+
+    def test_quality_diagnostics_do_not_treat_other_timeframe_future_data_as_current_series(self):
+        self.add_candle("2026-12-02T12:05:00+00:00", timeframe="M5")
+        self.add_candle("2026-12-02T11:59:00+00:00", timeframe="M1")
+        report = inspect_market_observation_quality(
+            self.connection, "1HZ100V", "M1",
+            now=datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(report["observation_count"], 1)
+        self.assertFalse(report["future_data"])
+        self.assertEqual(report["status"], "FRESH")
+        self.assertFalse(report["execution_eligible"])
+
     def test_diagnostic_rejects_naive_reference_time(self):
         with self.assertRaisesRegex(ValueError, "include a timezone"):
             inspect_market_observation_quality(
