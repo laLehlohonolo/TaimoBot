@@ -5,7 +5,7 @@ from pathlib import Path
 
 from app import database
 from app.database import init_db
-from app.event_ledger import list_execution_events
+from app.event_ledger import append_execution_event, list_execution_events
 from app.copy_trading import close_trade_with_copies, close_position_group_with_copies
 from app.execution import (
     close_paper_trade, close_position_group,
@@ -126,6 +126,23 @@ class DurableExecutionEventLedgerTests(unittest.TestCase):
                     "DELETE FROM execution_events WHERE trade_id = ?",
                     (opened["trade_id"],),
                 )
+
+
+    def test_history_limit_returns_newest_events_in_ascending_order(self):
+        with database.get_connection() as connection:
+            for index in range(105):
+                append_execution_event(
+                    connection, "ORDER_ACCEPTED", "EVENT-TEST-001",
+                    {"index": index},
+                )
+
+        events = list_execution_events("EVENT-TEST-001", limit=100)
+
+        self.assertEqual(len(events), 100)
+        self.assertEqual(events[0]["payload"]["index"], 5)
+        self.assertEqual(events[-1]["payload"]["index"], 104)
+        sequences = [event["sequence"] for event in events]
+        self.assertEqual(sequences, sorted(sequences))
 
     def test_event_read_limit_is_validated(self):
         with self.assertRaisesRegex(ValueError, "Limit"):
