@@ -6,7 +6,7 @@ supplies verified, account-currency-aware contract specifications and the
 execution allowlist is deliberately updated.
 """
 import math
-from decimal import Decimal, InvalidOperation, ROUND_FLOOR
+from decimal import Decimal, DecimalException, InvalidOperation, ROUND_FLOOR
 from types import MappingProxyType
 
 
@@ -379,20 +379,35 @@ def calculate_monetary_stop_risk(
     volume = Decimal(str(normalize_trade_volume(
         requested_volume, specifications
     )))
-    risk = ticks * tick_value * volume * conversion
-    if not risk.is_finite() or risk <= 0:
+    try:
+        risk = ticks * tick_value * volume * conversion
+        normalized_volume = float(volume)
+        stop_distance = float(distance)
+        conversion_rate = float(conversion)
+        monetary_risk = float(risk)
+    except (DecimalException, OverflowError, ValueError):
+        raise ValueError("Calculated monetary risk is outside the supported range.")
+
+    if (
+        not risk.is_finite()
+        or risk <= 0
+        or not all(math.isfinite(value) for value in (
+            normalized_volume, stop_distance, conversion_rate, monetary_risk
+        ))
+        or monetary_risk <= 0
+    ):
         raise ValueError("Calculated monetary risk is outside the supported range.")
 
     return {
         "calculated": True,
-        "normalized_volume": float(volume),
-        "stop_distance": float(distance),
+        "normalized_volume": normalized_volume,
+        "stop_distance": stop_distance,
         "tick_count": int(ticks),
         "tick_value_basis": basis,
         "quote_currency": quote_currency.strip().upper(),
         "account_currency": account_currency.strip().upper(),
-        "quote_to_account_rate": float(conversion),
-        "monetary_risk": float(risk),
+        "quote_to_account_rate": conversion_rate,
+        "monetary_risk": monetary_risk,
         "mode": "calculation_only",
     }
 
