@@ -8,6 +8,7 @@ from app import database
 from app.auth import create_session, register_user
 from app.database import init_db
 from app.execution import create_paper_account, open_paper_trade
+from app.event_ledger import append_execution_event
 from app.main import app
 
 
@@ -63,6 +64,56 @@ class AccountExecutionEventApiTests(unittest.TestCase):
     def test_execution_event_history_requires_authentication(self):
         response = TestClient(app).get("/accounts/EVENT-API-OWNER/execution-events")
         self.assertEqual(response.status_code, 401)
+
+    def test_cursor_pagination_returns_older_pages_without_overlap(self):
+        for index in range(2):
+            from app.database import get_connection
+            with get_connection() as connection:
+                append_execution_event(
+                    connection,
+                    "ORDER_ACCEPTED",
+                    "EVENT-API-OWNER",
+                    {"page_test_index": index},
+                )
+
+        first = self.owner_client.get(
+            "/accounts/EVENT-API-OWNER/execution-events?limit=2"
+        )
+        self.assertEqual(first.status_code, 200)
+        first_body = first.json()
+        self.assertEqual(first_body["count"], 2)
+        self.assertTrue(first_body["has_more"])
+        first_sequences = [event["sequence"] for event in first_body["events"]]
+        self.assertEqual(first_sequences, sorted(first_sequences))
+        self.assertEqual(first_body["next_before_sequence"], first_sequences[0])
+
+        second = self.owner_client.get(
+            "/accounts/EVENT-API-OWNER/execution-events",
+            params={"limit": 2, "before_sequence": first_body["next_before_sequence"]},
+        )
+        self.assertEqual(second.status_code, 200)
+        second_body = second.json()
+        second_sequences = [event["sequence"] for event in second_body["events"]]
+        self.assertTrue(all(sequence < first_sequences[0] for sequence in second_sequences))
+        self.assertEqual(second_sequences, sorted(second_sequences))
+        self.assertTrue(second_body["has_more"])
+
+        third = self.owner_client.get(
+            "/accounts/EVENT-API-OWNER/execution-events",
+            params={"limit": 2, "before_sequence": second_body["next_before_sequence"]},
+        )
+        self.assertEqual(third.status_code, 200)
+        third_body = third.json()
+        self.assertFalse(third_body["has_more"])
+        all_sequences = second_sequences + [event["sequence"] for event in third_body["events"]]
+        self.assertEqual(len(all_sequences), len(set(all_sequences)))
+        self.assertEqual(sorted(first_sequences + all_sequences), [1, 2, 3, 4, 5])
+
+    def test_cursor_must_be_positive(self):
+        response = self.owner_client.get(
+            "/accounts/EVENT-API-OWNER/execution-events?before_sequence=0"
+        )
+        self.assertEqual(response.status_code, 400)
 
     def test_limit_is_bounded_and_invalid_values_are_rejected(self):
         response = self.owner_client.get(
