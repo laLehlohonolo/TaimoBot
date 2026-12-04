@@ -201,6 +201,80 @@ class BrokerConnectionIntentRouteTests(unittest.TestCase):
         )
         self.assertEqual(cannot_resume.status_code, 409)
 
+    def test_paused_connection_cannot_be_paused_twice(self):
+        created = self.owner_client.post(
+            "/broker-connections",
+            json={"broker_id": "exness", "platform": "MT5"},
+        ).json()
+        connection_id = created["connection_id"]
+
+        paused = self.owner_client.post(
+            f"/broker-connections/{connection_id}/pause"
+        )
+        self.assertEqual(paused.status_code, 200)
+        self.assertEqual(paused.json()["state"], "PAUSED")
+
+        repeated_pause = self.owner_client.post(
+            f"/broker-connections/{connection_id}/pause"
+        )
+        self.assertEqual(repeated_pause.status_code, 409)
+        self.assertEqual(
+            self.owner_client.get("/broker-connections").json()["connections"][0]["state"],
+            "PAUSED",
+        )
+
+    def test_revoked_connection_is_terminal(self):
+        created = self.owner_client.post(
+            "/broker-connections",
+            json={"broker_id": "exness", "platform": "MT5"},
+        ).json()
+        connection_id = created["connection_id"]
+
+        revoked = self.owner_client.post(
+            f"/broker-connections/{connection_id}/revoke"
+        )
+        self.assertEqual(revoked.status_code, 200)
+        revoked_body = revoked.json()
+        self.assertEqual(revoked_body["state"], "REVOKED")
+        self.assertIsNotNone(revoked_body["revoked_at"])
+
+        for action in ("pause", "resume", "revoke"):
+            with self.subTest(action=action):
+                response = self.owner_client.post(
+                    f"/broker-connections/{connection_id}/{action}"
+                )
+                self.assertEqual(response.status_code, 409)
+
+        final = self.owner_client.get("/broker-connections").json()["connections"][0]
+        self.assertEqual(final["state"], "REVOKED")
+        self.assertEqual(final["revoked_at"], revoked_body["revoked_at"])
+        self.assertFalse(final["live_order_routing"])
+
+    def test_paused_connection_can_be_revoked_but_not_resumed_afterward(self):
+        created = self.owner_client.post(
+            "/broker-connections",
+            json={"broker_id": "exness", "platform": "MT5"},
+        ).json()
+        connection_id = created["connection_id"]
+        self.assertEqual(
+            self.owner_client.post(
+                f"/broker-connections/{connection_id}/pause"
+            ).status_code,
+            200,
+        )
+
+        revoked = self.owner_client.post(
+            f"/broker-connections/{connection_id}/revoke"
+        )
+        self.assertEqual(revoked.status_code, 200)
+        self.assertEqual(revoked.json()["state"], "REVOKED")
+        self.assertIsNotNone(revoked.json()["revoked_at"])
+
+        cannot_resume = self.owner_client.post(
+            f"/broker-connections/{connection_id}/resume"
+        )
+        self.assertEqual(cannot_resume.status_code, 409)
+
     def test_connection_routes_require_authentication(self):
         with TestClient(app) as unauthenticated:
             response = unauthenticated.get("/broker-connections")
