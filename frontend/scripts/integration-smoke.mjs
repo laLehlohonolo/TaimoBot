@@ -310,6 +310,13 @@ const trades = await request("/accounts/" + encodeURIComponent(accountId) + "/tr
 assert(trades.response.status === 200 && Array.isArray(trades.payload.trades), "Trade history endpoint failed.");
 console.log("PASS: Trade history endpoint returns a list.");
 
+const executionEvents = await request("/accounts/" + encodeURIComponent(accountId) + "/execution-events?limit=100", { token });
+assert(executionEvents.response.status === 200 && Array.isArray(executionEvents.payload.events), "Execution event history endpoint failed.");
+assert(executionEvents.payload.events.length > 0, "Execution event history did not return the account's lifecycle records.");
+assert(executionEvents.payload.events.every(item => item.account_id === accountId), "Execution event history included another account's records.");
+assert(executionEvents.payload.events.some(item => item.event_type === "POSITION_CLOSED"), "Execution event history omitted closed-position evidence.");
+console.log("PASS: Participant execution history returns account-scoped lifecycle evidence.");
+
 const logout = await request("/auth/logout", { method: "POST", token });
 assert(logout.response.status === 200, "Logout failed.");
 const afterLogout = await request("/auth/me", { token });
