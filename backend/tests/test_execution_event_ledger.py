@@ -1,9 +1,10 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
-from app import database
+from app import database, safety
 from app.database import init_db
 from app.event_ledger import append_execution_event, list_execution_events
 from app.copy_trading import close_trade_with_copies, close_position_group_with_copies
@@ -15,6 +16,9 @@ from app.execution import (
 
 class DurableExecutionEventLedgerTests(unittest.TestCase):
     def setUp(self):
+        maintenance_patch = patch.object(safety, "is_maintenance_window", return_value=False)
+        maintenance_patch.start()
+        self.addCleanup(maintenance_patch.stop)
         self.temp_dir = tempfile.TemporaryDirectory()
         self.original_db_path = database.DB_PATH
         database.DB_PATH = Path(self.temp_dir.name) / "events.db"
