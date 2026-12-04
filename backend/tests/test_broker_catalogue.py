@@ -394,6 +394,23 @@ class BrokerBridgeSecurityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown or inactive"):
             self._request(nonce="nonce-4123456789abcdef")
 
+    def test_revoked_connection_rejects_previously_valid_bridge_key(self):
+        with database.get_connection() as connection:
+            connection.execute(
+                "UPDATE participant_broker_connections SET state='REVOKED' "
+                "WHERE connection_id='bridge-test-connection'"
+            )
+        with self.assertRaisesRegex(ValueError, "unknown or inactive"):
+            self._request(nonce="nonce-7123456789abcdef")
+
+        with database.get_connection() as connection:
+            consumed = connection.execute(
+                "SELECT 1 FROM broker_bridge_nonces "
+                "WHERE connection_id='bridge-test-connection' "
+                "AND nonce='nonce-7123456789abcdef'"
+            ).fetchone()
+        self.assertIsNone(consumed)
+
     def test_signature_is_bound_to_raw_body_and_connection(self):
         signature = self.sign(
             "bridge-test-connection", "1795773600",
@@ -555,6 +572,30 @@ class BrokerBridgeEvidenceTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(ValueError, "timezone"):
             self.persist("evidence-connection-one", naive)
+
+    def test_revoked_connection_cannot_accept_new_evidence(self):
+        with database.get_connection() as connection:
+            connection.execute(
+                "UPDATE participant_broker_connections SET state='REVOKED' "
+                "WHERE connection_id='evidence-connection-one'"
+            )
+        with self.assertRaisesRegex(ValueError, "unknown or inactive"):
+            self.persist(
+                "evidence-connection-one",
+                {
+                    "evidence_id": "heartbeat-revoked-01",
+                    "kind": "HEARTBEAT",
+                    "provider_timestamp": "2026-11-27T10:00:00+00:00",
+                },
+            )
+
+        with database.get_connection() as connection:
+            stored = connection.execute(
+                "SELECT 1 FROM broker_bridge_evidence "
+                "WHERE connection_id='evidence-connection-one' "
+                "AND evidence_id='heartbeat-revoked-01'"
+            ).fetchone()
+        self.assertIsNone(stored)
 
     def test_paused_connection_cannot_accept_evidence(self):
         with database.get_connection() as connection:
