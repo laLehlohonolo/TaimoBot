@@ -339,6 +339,7 @@ export default function App() {
       setExecutionEventsHasMore(false);
       setExecutionEventsCursor(null);
       setExecutionEventsLoadingMore(false);
+      setExecutionEventsRefreshing(false);
       return;
     }
     setLoading(true);
@@ -356,6 +357,7 @@ export default function App() {
       setExecutionEventsHasMore(false);
       setExecutionEventsCursor(null);
       setExecutionEventsLoadingMore(false);
+      setExecutionEventsRefreshing(false);
       try {
         const eventResult = await apiRequest(
           "/accounts/" + encodeURIComponent(accountId) + "/execution-events?limit=100", {}, token
@@ -433,6 +435,7 @@ export default function App() {
       }
     } finally {
       if (selectedAccountRef.current === accountId) setExecutionEventsLoadingMore(false);
+      setExecutionEventsRefreshing(false);
     }
   }
 
@@ -461,6 +464,7 @@ export default function App() {
       setExecutionEventsHasMore(false);
       setExecutionEventsCursor(null);
       setExecutionEventsLoadingMore(false);
+      setExecutionEventsRefreshing(false);
     }
   }, [session, loadAccounts]);
   useEffect(() => {
@@ -474,6 +478,7 @@ export default function App() {
       setExecutionEventsHasMore(false);
       setExecutionEventsCursor(null);
       setExecutionEventsLoadingMore(false);
+      setExecutionEventsRefreshing(false);
     }
   }, [session, selectedId, loadSelectedAccount]);
 
