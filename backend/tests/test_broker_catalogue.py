@@ -394,6 +394,23 @@ class BrokerBridgeSecurityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown or inactive"):
             self._request(nonce="nonce-4123456789abcdef")
 
+    def test_revoked_bridge_key_rejects_valid_signature_without_consuming_nonce(self):
+        with database.get_connection() as connection:
+            connection.execute(
+                "UPDATE broker_bridge_keys SET status='REVOKED' "
+                "WHERE key_id='bridge-catalogue-key'"
+            )
+        with self.assertRaisesRegex(ValueError, "unknown or inactive"):
+            self._request(nonce="nonce-8123456789abcdef")
+
+        with database.get_connection() as connection:
+            consumed = connection.execute(
+                "SELECT 1 FROM broker_bridge_nonces "
+                "WHERE connection_id='bridge-test-connection' "
+                "AND nonce='nonce-8123456789abcdef'"
+            ).fetchone()
+        self.assertIsNone(consumed)
+
     def test_revoked_connection_rejects_previously_valid_bridge_key(self):
         with database.get_connection() as connection:
             connection.execute(
