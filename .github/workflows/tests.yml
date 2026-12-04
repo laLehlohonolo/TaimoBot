@@ -2,9 +2,9 @@ name: TaimoBot application checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/execution-ledger-copy-close-integration-2026-12-04]
   pull_request:
-    branches: [main]
+    branches: [main, feature/durable-execution-event-ledger-2026-12-04]
   workflow_dispatch:
 
 jobs:
