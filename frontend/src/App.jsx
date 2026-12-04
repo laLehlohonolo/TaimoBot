@@ -384,6 +384,7 @@ export default function App() {
       setRisk(null);
       setTrades([]);
       setExecutionEvents([]);
+      setExecutionEventsError("");
     }
   }, [session, loadAccounts]);
   useEffect(() => {
@@ -393,6 +394,7 @@ export default function App() {
       setRisk(null);
       setTrades([]);
       setExecutionEvents([]);
+      setExecutionEventsError("");
     }
   }, [session, selectedId, loadSelectedAccount]);
 
