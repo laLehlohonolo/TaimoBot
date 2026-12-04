@@ -1,10 +1,11 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app import database
+from app import database, safety
 from app.auth import create_session, register_user
 from app.database import init_db
 from app.execution import create_paper_account, open_paper_trade
@@ -14,6 +15,9 @@ from app.main import app
 
 class AccountExecutionEventApiTests(unittest.TestCase):
     def setUp(self):
+        maintenance_patch = patch.object(safety, "is_maintenance_window", return_value=False)
+        maintenance_patch.start()
+        self.addCleanup(maintenance_patch.stop)
         self.temp_dir = tempfile.TemporaryDirectory()
         self.original_db_path = database.DB_PATH
         database.DB_PATH = Path(self.temp_dir.name) / "execution-events-api.db"
