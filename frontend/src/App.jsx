@@ -320,7 +320,7 @@ export default function App() {
     setLoading(true);
     setError("");
     try {
-      const [accountResult, riskResult, tradeResult] = await Promise.all([
+      const [accountResult, riskResult, tradeResult, eventResult] = await Promise.all([
         apiRequest("/accounts/" + encodeURIComponent(accountId), {}, token),
         apiRequest("/accounts/" + encodeURIComponent(accountId) + "/risk", {}, token),
         apiRequest("/accounts/" + encodeURIComponent(accountId) + "/trades", {}, token),
