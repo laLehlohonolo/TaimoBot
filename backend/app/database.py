@@ -341,6 +341,39 @@ def seed_strategy_knowledge(connection):
         )
 
 
+def init_execution_event_ledger(connection):
+    """Create a durable, append-only record of committed paper execution."""
+    connection.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS execution_events (
+            sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_id TEXT NOT NULL UNIQUE,
+            event_type TEXT NOT NULL CHECK (event_type IN (
+                'ORDER_ACCEPTED', 'RISK_APPROVED', 'POSITION_OPENED',
+                'POSITION_CLOSED', 'POSITION_GROUP_CLOSED'
+            )),
+            account_id TEXT NOT NULL,
+            trade_id TEXT,
+            client_order_id TEXT,
+            group_id TEXT,
+            payload_json TEXT NOT NULL CHECK (json_valid(payload_json)),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (account_id) REFERENCES paper_accounts(account_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_execution_events_account_sequence
+            ON execution_events(account_id, sequence);
+        CREATE INDEX IF NOT EXISTS idx_execution_events_trade_sequence
+            ON execution_events(trade_id, sequence);
+        CREATE TRIGGER IF NOT EXISTS trg_execution_events_no_update
+        BEFORE UPDATE ON execution_events
+        BEGIN SELECT RAISE(ABORT, 'execution events are append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS trg_execution_events_no_delete
+        BEFORE DELETE ON execution_events
+        BEGIN SELECT RAISE(ABORT, 'execution events are append-only'); END;
+        """
+    )
+
+
 def init_db():
     """Create tables and safely migrate existing paper-trading data."""
 
@@ -547,6 +580,7 @@ def init_db():
         migrate_participant_milestones(connection)
         migrate_account_risk_profiles(connection)
         migrate_copy_execution_leases(connection)
+        init_execution_event_ledger(connection)
 
         connection.execute(
             """
