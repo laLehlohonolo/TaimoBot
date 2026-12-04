@@ -42,6 +42,11 @@ def load_validated_fx_quote(
 
     from_code = str(from_currency).strip().upper()
     to_code = str(to_currency).strip().upper()
+    import re
+    if not re.fullmatch(r"[A-Z]{3}", from_code) or not re.fullmatch(r"[A-Z]{3}", to_code):
+        raise ValueError("FX adapter conversion currencies must be three-letter codes.")
+    if from_code == to_code:
+        raise ValueError("FX adapter conversion currencies must be different.")
     pair = from_code + "/" + to_code
 
     get_quote = getattr(adapter, "get_quote", None)
