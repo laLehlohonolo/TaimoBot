@@ -3,3 +3,4 @@ fastapi
 uvicorn[standard]
 pydantic
 httpx
+opentelemetry-api==1.45.3
