@@ -171,6 +171,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Build React frontend
         run: npm run build
+      - name: Test execution history pagination merge
+        run: npm test
       - name: Start isolated paper API
         run: |
           cd ../backend
