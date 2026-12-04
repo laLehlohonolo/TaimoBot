@@ -182,7 +182,7 @@ function StrategyLibrary({ token }) {
   );
 }
 
-function ExecutionEventHistory({ events }) {
+function ExecutionEventHistory({ events, error }) {
   const formatTime = value => {
     if (!value) return "Time not recorded";
     const raw = String(value);
@@ -203,6 +203,7 @@ function ExecutionEventHistory({ events }) {
         <span className="muted">{events.length} events</span>
       </div>
       <p className="muted execution-events-note">A chronological record of order acceptance, risk approval and position lifecycle events for this account.</p>
+      {error && <p className="muted" role="status">Execution history is temporarily unavailable: {error}. Your account balance, risk and trades are still available.</p>}
       {events.length === 0 ? (
         <p className="muted">No execution events recorded yet. Events appear here when paper orders are accepted and positions change state.</p>
       ) : (
@@ -270,6 +271,7 @@ export default function App() {
   const [risk, setRisk] = useState(null);
   const [trades, setTrades] = useState([]);
   const [executionEvents, setExecutionEvents] = useState([]);
+  const [executionEventsError, setExecutionEventsError] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [lastChecked, setLastChecked] = useState(null);
@@ -324,27 +326,37 @@ export default function App() {
       setRisk(null);
       setTrades([]);
       setExecutionEvents([]);
+      setExecutionEventsError("");
       return;
     }
     setLoading(true);
     setError("");
     try {
-      const [accountResult, riskResult, tradeResult, eventResult] = await Promise.all([
+      const [accountResult, riskResult, tradeResult] = await Promise.all([
         apiRequest("/accounts/" + encodeURIComponent(accountId), {}, token),
         apiRequest("/accounts/" + encodeURIComponent(accountId) + "/risk", {}, token),
-        apiRequest("/accounts/" + encodeURIComponent(accountId) + "/trades", {}, token),
-        apiRequest("/accounts/" + encodeURIComponent(accountId) + "/execution-events?limit=100", {}, token)
+        apiRequest("/accounts/" + encodeURIComponent(accountId) + "/trades", {}, token)
       ]);
       setAccount(accountResult);
       setRisk(riskResult);
       setTrades(tradeResult.trades || []);
-      setExecutionEvents(eventResult.events || []);
+      try {
+        const eventResult = await apiRequest(
+          "/accounts/" + encodeURIComponent(accountId) + "/execution-events?limit=100", {}, token
+        );
+        setExecutionEvents(eventResult.events || []);
+        setExecutionEventsError("");
+      } catch (eventError) {
+        setExecutionEvents([]);
+        setExecutionEventsError(eventError instanceof Error ? eventError.message : "Could not load ledger events");
+      }
       setLastChecked(new Date());
     } catch (err) {
       setAccount(null);
       setRisk(null);
       setTrades([]);
       setExecutionEvents([]);
+      setExecutionEventsError("");
       setError(err instanceof Error ? err.message : "Could not load account details.");
     } finally {
       setLoading(false);
@@ -372,6 +384,7 @@ export default function App() {
       setRisk(null);
       setTrades([]);
       setExecutionEvents([]);
+      setExecutionEventsError("");
     }
   }, [session, loadAccounts]);
   useEffect(() => {
@@ -381,6 +394,7 @@ export default function App() {
       setRisk(null);
       setTrades([]);
       setExecutionEvents([]);
+      setExecutionEventsError("");
     }
   }, [session, selectedId, loadSelectedAccount]);
 
@@ -589,7 +603,7 @@ export default function App() {
                   <div className="panel trades-panel"><div className="table-heading"><h3>Recent trades</h3><span className="muted">{trades.length} records</span></div>
                     {trades.length === 0 ? <p className="muted">No trades recorded for this account.</p> : <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Side</th><th>Entry</th><th>Stop loss</th><th>Risk</th><th>Status</th><th>Realized P&L</th><th>Actions</th></tr></thead><tbody>{trades.map(trade => <tr key={trade.trade_id}><td>{trade.symbol}</td><td>{trade.side}</td><td>{Number(trade.entry_price).toFixed(2)}</td><td>{Number(trade.stop_loss).toFixed(2)}</td><td>R {Number(trade.risk_amount).toFixed(2)}</td><td><span className={"trade-status " + trade.status.toLowerCase()}>{trade.status}</span></td><td>R {Number(trade.realized_pnl).toFixed(2)}</td><td>{trade.status === "OPEN" && <button className="text-button" disabled={closeBusy === trade.trade_id} onClick={() => closePaperTrade(trade)}>{closeBusy === trade.trade_id ? "Closing…" : "Close paper"}</button>}</td></tr>)}</tbody></table></div>}
                   </div>
-                  <ExecutionEventHistory events={executionEvents} />
+                  <ExecutionEventHistory events={executionEvents} error={executionEventsError} />
                 </>
               ) : <div className="panel empty-state"><h2>{accounts.length ? "Select an account" : "Your paper workspace is ready"}</h2><p className="muted">{accounts.length ? "Choose an account to inspect its balance, risk and trade history." : "Create your first paper account to begin tracking simulated activity."}</p></div>}
             </div>
