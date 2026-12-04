@@ -315,6 +315,8 @@ assert(executionEvents.response.status === 200 && Array.isArray(executionEvents.
 assert(executionEvents.payload.events.length > 0, "Execution event history did not return the account's lifecycle records.");
 assert(executionEvents.payload.events.every(item => item.account_id === accountId), "Execution event history included another account's records.");
 assert(executionEvents.payload.events.some(item => item.event_type === "POSITION_CLOSED"), "Execution event history omitted closed-position evidence.");
+assert(typeof executionEvents.payload.has_more === "boolean", "Execution event history omitted pagination state.");
+assert(executionEvents.payload.has_more ? Number.isInteger(executionEvents.payload.next_before_sequence) : executionEvents.payload.next_before_sequence === null, "Execution event history returned an invalid pagination cursor.");
 console.log("PASS: Participant execution history returns account-scoped lifecycle evidence.");
 
 const logout = await request("/auth/logout", { method: "POST", token });
