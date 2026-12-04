@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { mergeExecutionEventPages } from "./executionHistory.js";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
 
@@ -396,7 +397,7 @@ export default function App() {
         token
       );
       if (selectedAccountRef.current !== accountId) return;
-      setExecutionEvents(current => [...(result.events || []), ...current]);
+      setExecutionEvents(current => mergeExecutionEventPages(result.events || [], current));
       setExecutionEventsHasMore(Boolean(result.has_more));
       setExecutionEventsCursor(result.next_before_sequence ?? null);
     } catch (err) {
