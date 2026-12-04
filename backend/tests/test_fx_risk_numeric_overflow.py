@@ -70,8 +70,9 @@ class FxRiskNumericOverflowTests(unittest.TestCase):
 
     def test_large_finite_fx_conversion_that_overflows_result_is_rejected(self):
         fx = self.fx_snapshot(bid=1e308, ask=1e308)
+        specs = self.specifications(tick_value=1e10)
         with self.assertRaisesRegex(ValueError, "outside the supported range"):
-            self.calculate(fx=fx)
+            self.calculate(specs=specs, fx=fx)
 
 
 if __name__ == "__main__":
