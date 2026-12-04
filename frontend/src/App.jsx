@@ -183,7 +183,7 @@ function StrategyLibrary({ token }) {
   );
 }
 
-function ExecutionEventHistory({ events, error, hasMore, loadingMore, onLoadMore }) {
+function ExecutionEventHistory({ events, error, hasMore, loadingMore, onLoadMore, refreshing, onRefresh }) {
   const formatTime = value => {
     if (!value) return "Time not recorded";
     const raw = String(value);
@@ -205,6 +205,7 @@ function ExecutionEventHistory({ events, error, hasMore, loadingMore, onLoadMore
       </div>
       <p className="muted execution-events-note">A chronological record of order acceptance, risk approval and position lifecycle events for this account.</p>
       {error && <p className="muted" role="status">Execution history is temporarily unavailable: {error}. Your account balance, risk and trades are still available.</p>}
+      <button className="secondary-button execution-events-refresh" type="button" onClick={onRefresh} disabled={refreshing}>{refreshing ? "Refreshing history…" : error ? "Try again" : "Refresh history"}</button>
       {events.length === 0 ? (
         <p className="muted">No execution events recorded yet. Events appear here when paper orders are accepted and positions change state.</p>
       ) : (
@@ -277,6 +278,7 @@ export default function App() {
   const [executionEventsHasMore, setExecutionEventsHasMore] = useState(false);
   const [executionEventsCursor, setExecutionEventsCursor] = useState(null);
   const [executionEventsLoadingMore, setExecutionEventsLoadingMore] = useState(false);
+  const [executionEventsRefreshing, setExecutionEventsRefreshing] = useState(false);
   const selectedAccountRef = useRef(selectedId);
   useEffect(() => { selectedAccountRef.current = selectedId; }, [selectedId]);
   const [loading, setLoading] = useState(false);
@@ -382,6 +384,31 @@ export default function App() {
       setLoading(false);
     }
   }, []);
+
+  async function refreshExecutionEvents() {
+    const token = session?.access_token;
+    const accountId = selectedId;
+    if (!token || !accountId || executionEventsRefreshing) return;
+    setExecutionEventsRefreshing(true);
+    setExecutionEventsError("");
+    try {
+      const result = await apiRequest(
+        "/accounts/" + encodeURIComponent(accountId) + "/execution-events?limit=100",
+        {},
+        token
+      );
+      if (selectedAccountRef.current !== accountId) return;
+      setExecutionEvents(result.events || []);
+      setExecutionEventsHasMore(Boolean(result.has_more));
+      setExecutionEventsCursor(result.next_before_sequence ?? null);
+    } catch (err) {
+      if (selectedAccountRef.current === accountId) {
+        setExecutionEventsError(err instanceof Error ? err.message : "Could not refresh ledger events");
+      }
+    } finally {
+      if (selectedAccountRef.current === accountId) setExecutionEventsRefreshing(false);
+    }
+  }
 
   async function loadOlderExecutionEvents() {
     const token = session?.access_token;
@@ -655,7 +682,7 @@ export default function App() {
                   <div className="panel trades-panel"><div className="table-heading"><h3>Recent trades</h3><span className="muted">{trades.length} records</span></div>
                     {trades.length === 0 ? <p className="muted">No trades recorded for this account.</p> : <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Side</th><th>Entry</th><th>Stop loss</th><th>Risk</th><th>Status</th><th>Realized P&L</th><th>Actions</th></tr></thead><tbody>{trades.map(trade => <tr key={trade.trade_id}><td>{trade.symbol}</td><td>{trade.side}</td><td>{Number(trade.entry_price).toFixed(2)}</td><td>{Number(trade.stop_loss).toFixed(2)}</td><td>R {Number(trade.risk_amount).toFixed(2)}</td><td><span className={"trade-status " + trade.status.toLowerCase()}>{trade.status}</span></td><td>R {Number(trade.realized_pnl).toFixed(2)}</td><td>{trade.status === "OPEN" && <button className="text-button" disabled={closeBusy === trade.trade_id} onClick={() => closePaperTrade(trade)}>{closeBusy === trade.trade_id ? "Closing…" : "Close paper"}</button>}</td></tr>)}</tbody></table></div>}
                   </div>
-                  <ExecutionEventHistory events={executionEvents} error={executionEventsError} hasMore={executionEventsHasMore} loadingMore={executionEventsLoadingMore} onLoadMore={loadOlderExecutionEvents} />
+                  <ExecutionEventHistory events={executionEvents} error={executionEventsError} hasMore={executionEventsHasMore} loadingMore={executionEventsLoadingMore} onLoadMore={loadOlderExecutionEvents} refreshing={executionEventsRefreshing} onRefresh={refreshExecutionEvents} />
                 </>
               ) : <div className="panel empty-state"><h2>{accounts.length ? "Select an account" : "Your paper workspace is ready"}</h2><p className="muted">{accounts.length ? "Choose an account to inspect its balance, risk and trade history." : "Create your first paper account to begin tracking simulated activity."}</p></div>}
             </div>
