@@ -735,17 +735,26 @@ def account_history(account_id: str, user=Depends(current_user)):
 def account_execution_events(
     account_id: str,
     limit: int = 100,
+    before_sequence: int | None = None,
     user=Depends(current_user)
 ):
     require_account_access(account_id, user)
     try:
-        events = list_execution_events(account_id, limit=limit)
+        fetched = list_execution_events(
+            account_id,
+            limit=limit + 1,
+            before_sequence=before_sequence,
+        )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
+    has_more = len(fetched) > limit
+    events = fetched[-limit:] if has_more else fetched
     return {
         "account_id": account_id,
         "count": len(events),
         "events": events,
+        "has_more": has_more,
+        "next_before_sequence": events[0]["sequence"] if has_more else None,
         "mode": "paper_trading",
     }
 

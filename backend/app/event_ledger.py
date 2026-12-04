@@ -44,8 +44,8 @@ def append_execution_event(
     return {"event_id": event_id, "sequence": cursor.lastrowid}
 
 
-def list_execution_events(account_id, limit=100):
-    """Read the newest bounded history in ascending lifecycle order."""
+def list_execution_events(account_id, limit=100, before_sequence=None):
+    """Read a bounded page of account history in ascending lifecycle order."""
     from .database import get_connection
 
     account = str(account_id).strip()
@@ -53,14 +53,17 @@ def list_execution_events(account_id, limit=100):
         raise ValueError("Account ID is required.")
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
         raise ValueError("Limit must be an integer from 1 to 1000.")
+    if before_sequence is not None and (
+        isinstance(before_sequence, bool)
+        or not isinstance(before_sequence, int)
+        or before_sequence < 1
+    ):
+        raise ValueError("before_sequence must be a positive integer.")
 
     with get_connection() as connection:
-        rows = connection.execute(
-            """
-            SELECT sequence, event_id, event_type, account_id,
-                   trade_id, client_order_id, group_id,
-                   payload_json, created_at
-            FROM (
+        if before_sequence is None:
+            rows = connection.execute(
+                """
                 SELECT sequence, event_id, event_type, account_id,
                        trade_id, client_order_id, group_id,
                        payload_json, created_at
@@ -68,14 +71,25 @@ def list_execution_events(account_id, limit=100):
                 WHERE account_id = ?
                 ORDER BY sequence DESC
                 LIMIT ?
-            )
-            ORDER BY sequence ASC
-            """,
-            (account, limit),
-        ).fetchall()
+                """,
+                (account, limit),
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                """
+                SELECT sequence, event_id, event_type, account_id,
+                       trade_id, client_order_id, group_id,
+                       payload_json, created_at
+                FROM execution_events
+                WHERE account_id = ? AND sequence < ?
+                ORDER BY sequence DESC
+                LIMIT ?
+                """,
+                (account, before_sequence, limit),
+            ).fetchall()
 
     events = []
-    for row in rows:
+    for row in reversed(rows):
         event = dict(row)
         event["payload"] = json.loads(event.pop("payload_json"))
         events.append(event)
