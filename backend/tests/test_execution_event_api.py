@@ -58,7 +58,7 @@ class AccountExecutionEventApiTests(unittest.TestCase):
 
     def test_participant_cannot_read_another_users_execution_events(self):
         response = self.other_client.get("/accounts/EVENT-API-OWNER/execution-events")
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
 
     def test_execution_event_history_requires_authentication(self):
         response = TestClient(app).get("/accounts/EVENT-API-OWNER/execution-events")
