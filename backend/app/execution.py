@@ -9,6 +9,7 @@ from .risk import (
     get_risk_profile
 )
 from .safety import require_trading_enabled
+from .event_ledger import append_execution_event
 
 
 DEFAULT_SYMBOL = "XAUUSD"
@@ -488,6 +489,52 @@ def open_paper_trade(
             )
         )
 
+        append_execution_event(
+            connection, "ORDER_ACCEPTED", account_id,
+            {
+                "symbol": symbol,
+                "side": side,
+                "entry_price": entry,
+                "stop_loss": stop,
+                "take_profit": target,
+                "position_group_id": position_group_id,
+                "copied_from_trade_id": copy_source_trade_id,
+            },
+            trade_id=trade_id,
+            client_order_id=client_order_id,
+            group_id=position_group_id,
+        )
+        append_execution_event(
+            connection, "RISK_APPROVED", account_id,
+            {
+                "risk_profile": assigned_profile["profile"],
+                "risk_percent": assigned_risk_percent,
+                "risk_amount": risk["risk_amount"],
+                "open_risk_before": risk["current_open_risk"],
+                "open_risk_after": risk["projected_total_open_risk"],
+                "maximum_risk_percent": risk["maximum_risk_percent"],
+                "quantity": risk["position_size"],
+            },
+            trade_id=trade_id,
+            client_order_id=client_order_id,
+            group_id=position_group_id,
+        )
+        append_execution_event(
+            connection, "POSITION_OPENED", account_id,
+            {
+                "symbol": symbol,
+                "side": side,
+                "quantity": risk["position_size"],
+                "entry_price": entry,
+                "risk_amount": risk["risk_amount"],
+                "status": "OPEN",
+                "mode": "paper_trading",
+            },
+            trade_id=trade_id,
+            client_order_id=client_order_id,
+            group_id=position_group_id,
+        )
+
         if account["owner_user_id"]:
             connection.execute(
                 """
@@ -604,6 +651,24 @@ def close_paper_trade(trade_id, exit_price):
             WHERE account_id = ?
             """,
             (new_balance, trade["account_id"])
+        )
+        append_execution_event(
+            connection, "POSITION_CLOSED", trade["account_id"],
+            {
+                "symbol": trade["symbol"],
+                "side": trade["side"],
+                "quantity": trade["quantity"],
+                "entry_price": trade["entry_price"],
+                "exit_price": exit_value,
+                "gross_realized_pnl": pnl,
+                "net_realized_pnl": pnl,
+                "balance_after": new_balance,
+                "status": "CLOSED",
+                "mode": "paper_trading",
+            },
+            trade_id=trade_id,
+            client_order_id=trade["client_order_id"],
+            group_id=trade["position_group_id"],
         )
 
         if trade["position_group_id"]:
@@ -755,6 +820,41 @@ def close_position_group(group_id, exit_price):
             WHERE group_id = ?
             """,
             (group_id,)
+        )
+        for trade in trades:
+            pnl = _calculate_trade_pnl(trade, exit_value)
+            append_execution_event(
+                connection, "POSITION_CLOSED", group["account_id"],
+                {
+                    "symbol": trade["symbol"],
+                    "side": trade["side"],
+                    "quantity": trade["quantity"],
+                    "entry_price": trade["entry_price"],
+                    "exit_price": exit_value,
+                    "gross_realized_pnl": pnl,
+                    "net_realized_pnl": pnl,
+                    "status": "CLOSED",
+                    "mode": "paper_trading",
+                },
+                trade_id=trade["trade_id"],
+                client_order_id=trade["client_order_id"],
+                group_id=group_id,
+            )
+        append_execution_event(
+            connection, "POSITION_GROUP_CLOSED", group["account_id"],
+            {
+                "symbol": group["symbol"],
+                "side": group["side"],
+                "closed_positions": len(closed_ids),
+                "closed_trade_ids": closed_ids,
+                "exit_price": exit_value,
+                "gross_realized_pnl": total_pnl,
+                "net_realized_pnl": total_pnl,
+                "balance_after": new_balance,
+                "status": "CLOSED",
+                "mode": "paper_trading",
+            },
+            group_id=group_id,
         )
 
         remaining_open_risk = get_open_risk(
