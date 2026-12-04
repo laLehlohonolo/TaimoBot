@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from app import database
 from app.database import init_db
@@ -14,6 +15,8 @@ from app.execution import (
 
 class DurableExecutionEventLedgerTests(unittest.TestCase):
     def setUp(self):
+        self.maintenance_clock = patch(\"app.safety.is_maintenance_window\", return_value=False)
+        self.maintenance_clock.start()
         self.temp_dir = tempfile.TemporaryDirectory()
         self.original_db_path = database.DB_PATH
         database.DB_PATH = Path(self.temp_dir.name) / "events.db"
@@ -21,6 +24,7 @@ class DurableExecutionEventLedgerTests(unittest.TestCase):
         create_paper_account("EVENT-TEST-001", 10000)
 
     def tearDown(self):
+        self.maintenance_clock.stop()
         database.DB_PATH = self.original_db_path
         self.temp_dir.cleanup()
 
