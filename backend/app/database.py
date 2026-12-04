@@ -581,6 +581,7 @@ def init_db():
         migrate_account_risk_profiles(connection)
         migrate_copy_execution_leases(connection)
         init_execution_event_ledger(connection)
+        init_session_calendar_registry(connection)
 
         connection.execute(
             """
