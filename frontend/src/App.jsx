@@ -224,7 +224,7 @@ function ExecutionEventHistory({ events, error, hasMore, loadingMore, onLoadMore
           })}
         </div>
       )}
-      {hasMore && <button className="secondary-button execution-events-more" type="button" onClick={onLoadMore} disabled={loadingMore || Boolean(error)}>{loadingMore ? "Loading older events…" : "Load older events"}</button>}
+      {hasMore && <button className="secondary-button execution-events-more" type="button" onClick={onLoadMore} disabled={loadingMore}>{loadingMore ? "Loading older events…" : "Load older events"}</button>}
       <p className="execution-events-footnote">Read-only evidence · account-scoped · paper trading only</p>
     </section>
   );
