@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { mergeExecutionEventPages } from "./executionHistory.js";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
 
@@ -182,7 +183,7 @@ function StrategyLibrary({ token }) {
   );
 }
 
-function ExecutionEventHistory({ events, error }) {
+function ExecutionEventHistory({ events, error, hasMore, loadingMore, onLoadMore }) {
   const formatTime = value => {
     if (!value) return "Time not recorded";
     const raw = String(value);
@@ -224,6 +225,7 @@ function ExecutionEventHistory({ events, error }) {
           })}
         </div>
       )}
+      {hasMore && <button className="secondary-button execution-events-more" type="button" onClick={onLoadMore} disabled={loadingMore}>{loadingMore ? "Loading older events…" : "Load older events"}</button>}
       <p className="execution-events-footnote">Read-only evidence · account-scoped · paper trading only</p>
     </section>
   );
@@ -272,6 +274,11 @@ export default function App() {
   const [trades, setTrades] = useState([]);
   const [executionEvents, setExecutionEvents] = useState([]);
   const [executionEventsError, setExecutionEventsError] = useState("");
+  const [executionEventsHasMore, setExecutionEventsHasMore] = useState(false);
+  const [executionEventsCursor, setExecutionEventsCursor] = useState(null);
+  const [executionEventsLoadingMore, setExecutionEventsLoadingMore] = useState(false);
+  const selectedAccountRef = useRef(selectedId);
+  useEffect(() => { selectedAccountRef.current = selectedId; }, [selectedId]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [lastChecked, setLastChecked] = useState(null);
@@ -327,6 +334,9 @@ export default function App() {
       setTrades([]);
       setExecutionEvents([]);
       setExecutionEventsError("");
+      setExecutionEventsHasMore(false);
+      setExecutionEventsCursor(null);
+      setExecutionEventsLoadingMore(false);
       return;
     }
     setLoading(true);
@@ -340,14 +350,22 @@ export default function App() {
       setAccount(accountResult);
       setRisk(riskResult);
       setTrades(tradeResult.trades || []);
+      setExecutionEvents([]);
+      setExecutionEventsHasMore(false);
+      setExecutionEventsCursor(null);
+      setExecutionEventsLoadingMore(false);
       try {
         const eventResult = await apiRequest(
           "/accounts/" + encodeURIComponent(accountId) + "/execution-events?limit=100", {}, token
         );
         setExecutionEvents(eventResult.events || []);
+        setExecutionEventsHasMore(Boolean(eventResult.has_more));
+        setExecutionEventsCursor(eventResult.next_before_sequence ?? null);
         setExecutionEventsError("");
       } catch (eventError) {
         setExecutionEvents([]);
+        setExecutionEventsHasMore(false);
+        setExecutionEventsCursor(null);
         setExecutionEventsError(eventError instanceof Error ? eventError.message : "Could not load ledger events");
       }
       setLastChecked(new Date());
@@ -357,11 +375,39 @@ export default function App() {
       setTrades([]);
       setExecutionEvents([]);
       setExecutionEventsError("");
+      setExecutionEventsHasMore(false);
+      setExecutionEventsCursor(null);
       setError(err instanceof Error ? err.message : "Could not load account details.");
     } finally {
       setLoading(false);
     }
   }, []);
+
+  async function loadOlderExecutionEvents() {
+    const token = session?.access_token;
+    const accountId = selectedId;
+    const cursor = executionEventsCursor;
+    if (!token || !accountId || !cursor || executionEventsLoadingMore) return;
+    setExecutionEventsLoadingMore(true);
+    setExecutionEventsError("");
+    try {
+      const result = await apiRequest(
+        "/accounts/" + encodeURIComponent(accountId) + "/execution-events?limit=100&before_sequence=" + encodeURIComponent(cursor),
+        {},
+        token
+      );
+      if (selectedAccountRef.current !== accountId) return;
+      setExecutionEvents(current => mergeExecutionEventPages(result.events || [], current));
+      setExecutionEventsHasMore(Boolean(result.has_more));
+      setExecutionEventsCursor(result.next_before_sequence ?? null);
+    } catch (err) {
+      if (selectedAccountRef.current === accountId) {
+        setExecutionEventsError(err instanceof Error ? err.message : "Could not load older ledger events");
+      }
+    } finally {
+      if (selectedAccountRef.current === accountId) setExecutionEventsLoadingMore(false);
+    }
+  }
 
   useEffect(() => { refreshPublicStatus(); }, [refreshPublicStatus]);
   useEffect(() => {
@@ -385,6 +431,9 @@ export default function App() {
       setTrades([]);
       setExecutionEvents([]);
       setExecutionEventsError("");
+      setExecutionEventsHasMore(false);
+      setExecutionEventsCursor(null);
+      setExecutionEventsLoadingMore(false);
     }
   }, [session, loadAccounts]);
   useEffect(() => {
@@ -395,6 +444,9 @@ export default function App() {
       setTrades([]);
       setExecutionEvents([]);
       setExecutionEventsError("");
+      setExecutionEventsHasMore(false);
+      setExecutionEventsCursor(null);
+      setExecutionEventsLoadingMore(false);
     }
   }, [session, selectedId, loadSelectedAccount]);
 
@@ -603,7 +655,7 @@ export default function App() {
                   <div className="panel trades-panel"><div className="table-heading"><h3>Recent trades</h3><span className="muted">{trades.length} records</span></div>
                     {trades.length === 0 ? <p className="muted">No trades recorded for this account.</p> : <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Side</th><th>Entry</th><th>Stop loss</th><th>Risk</th><th>Status</th><th>Realized P&L</th><th>Actions</th></tr></thead><tbody>{trades.map(trade => <tr key={trade.trade_id}><td>{trade.symbol}</td><td>{trade.side}</td><td>{Number(trade.entry_price).toFixed(2)}</td><td>{Number(trade.stop_loss).toFixed(2)}</td><td>R {Number(trade.risk_amount).toFixed(2)}</td><td><span className={"trade-status " + trade.status.toLowerCase()}>{trade.status}</span></td><td>R {Number(trade.realized_pnl).toFixed(2)}</td><td>{trade.status === "OPEN" && <button className="text-button" disabled={closeBusy === trade.trade_id} onClick={() => closePaperTrade(trade)}>{closeBusy === trade.trade_id ? "Closing…" : "Close paper"}</button>}</td></tr>)}</tbody></table></div>}
                   </div>
-                  <ExecutionEventHistory events={executionEvents} error={executionEventsError} />
+                  <ExecutionEventHistory events={executionEvents} error={executionEventsError} hasMore={executionEventsHasMore} loadingMore={executionEventsLoadingMore} onLoadMore={loadOlderExecutionEvents} />
                 </>
               ) : <div className="panel empty-state"><h2>{accounts.length ? "Select an account" : "Your paper workspace is ready"}</h2><p className="muted">{accounts.length ? "Choose an account to inspect its balance, risk and trade history." : "Create your first paper account to begin tracking simulated activity."}</p></div>}
             </div>
