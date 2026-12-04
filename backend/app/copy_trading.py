@@ -8,6 +8,7 @@ from .execution import (
 )
 from .risk import get_risk_profile, MAX_RISK_PERCENT, validate_positive_number
 from .close_accounting import calculate_close_accounting
+from .event_ledger import append_execution_event
 
 
 
@@ -832,6 +833,28 @@ def close_trade_with_copies(
                 (new_balance, account_id)
             )
 
+        for item in trade_results:
+            trade = next(t for t in trades_to_close if t["trade_id"] == item["trade_id"])
+            append_execution_event(
+                connection, "POSITION_CLOSED", item["account_id"],
+                {
+                    "symbol": trade["symbol"],
+                    "side": trade["side"],
+                    "exit_price": exit_value,
+                    "gross_realized_pnl": item["gross_realized_pnl"],
+                    "spread_cost": item["spread_cost"],
+                    "commission_cost": item["commission_cost"],
+                    "swap_cost": item["swap_cost"],
+                    "other_costs": item["other_costs"],
+                    "net_realized_pnl": item["net_realized_pnl"],
+                    "balance_after": new_balances[item["account_id"]],
+                    "status": "CLOSED",
+                    "mode": "paper_trading",
+                },
+                trade_id=item["trade_id"],
+                group_id=item["position_group_id"],
+            )
+
         if is_copied_trade:
             connection.execute(
                 """
@@ -1092,6 +1115,50 @@ def close_position_group_with_copies(
                 """,
                 (balance, account_id)
             )
+
+        for item in results:
+            trade = next(t for t in trades_to_close if t["trade_id"] == item["trade_id"])
+            append_execution_event(
+                connection, "POSITION_CLOSED", item["account_id"],
+                {
+                    "symbol": trade["symbol"],
+                    "side": trade["side"],
+                    "exit_price": exit_value,
+                    "gross_realized_pnl": item["gross_realized_pnl"],
+                    "spread_cost": item["spread_cost"],
+                    "commission_cost": item["commission_cost"],
+                    "swap_cost": item["swap_cost"],
+                    "other_costs": item["other_costs"],
+                    "net_realized_pnl": item["net_realized_pnl"],
+                    "balance_after": new_balances[item["account_id"]],
+                    "status": "CLOSED",
+                    "mode": "paper_trading",
+                },
+                trade_id=item["trade_id"],
+                group_id=trade["position_group_id"],
+            )
+
+        source_results = [item for item in results if not item["is_copy"]]
+        append_execution_event(
+            connection, "POSITION_GROUP_CLOSED", group["account_id"],
+            {
+                "symbol": group["symbol"],
+                "side": group["side"],
+                "closed_positions": len(source_trades),
+                "closed_trade_ids": source_ids,
+                "exit_price": exit_value,
+                "gross_realized_pnl": sum(item["gross_realized_pnl"] for item in source_results),
+                "spread_cost": sum(item["spread_cost"] for item in source_results),
+                "commission_cost": sum(item["commission_cost"] for item in source_results),
+                "swap_cost": sum(item["swap_cost"] for item in source_results),
+                "other_costs": sum(item["other_costs"] for item in source_results),
+                "net_realized_pnl": sum(item["net_realized_pnl"] for item in source_results),
+                "balance_after": new_balances[group["account_id"]],
+                "status": "CLOSED",
+                "mode": "paper_trading",
+            },
+            group_id=group_id,
+        )
 
         for source_id in source_ids:
             connection.execute(
