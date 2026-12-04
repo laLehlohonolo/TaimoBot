@@ -569,6 +569,70 @@ def init_db():
             """
         )
 
+        init_session_calendar_registry(connection)
+
+
+def init_session_calendar_registry(connection):
+    """Create append-only calendar evidence and decision records."""
+    connection.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS brain_session_calendars (
+            calendar_id TEXT PRIMARY KEY,
+            version INTEGER NOT NULL CHECK (version > 0),
+            provider TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            record_json TEXT NOT NULL,
+            submitted_by TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(provider, symbol, version)
+        );
+        CREATE TABLE IF NOT EXISTS brain_session_calendar_state (
+            calendar_id TEXT PRIMARY KEY REFERENCES brain_session_calendars(calendar_id),
+            status TEXT NOT NULL,
+            source_verified INTEGER NOT NULL DEFAULT 0 CHECK(source_verified IN (0,1)),
+            admin_reviewed INTEGER NOT NULL DEFAULT 0 CHECK(admin_reviewed IN (0,1)),
+            source_verified_by TEXT,
+            reviewed_by TEXT,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS brain_session_calendar_decisions (
+            decision_id TEXT PRIMARY KEY,
+            calendar_id TEXT NOT NULL REFERENCES brain_session_calendars(calendar_id),
+            decision TEXT NOT NULL CHECK(decision IN ('VERIFY_SOURCE','APPROVE_CALENDAR')),
+            rationale TEXT NOT NULL,
+            evidence_url TEXT NOT NULL,
+            actor_email TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS brain_session_calendar_audit (
+            audit_id TEXT PRIMARY KEY,
+            calendar_id TEXT NOT NULL REFERENCES brain_session_calendars(calendar_id),
+            event_type TEXT NOT NULL,
+            actor_email TEXT NOT NULL,
+            event_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TRIGGER IF NOT EXISTS trg_brain_calendar_no_update
+        BEFORE UPDATE ON brain_session_calendars
+        BEGIN SELECT RAISE(ABORT, 'session calendar records are immutable'); END;
+        CREATE TRIGGER IF NOT EXISTS trg_brain_calendar_no_delete
+        BEFORE DELETE ON brain_session_calendars
+        BEGIN SELECT RAISE(ABORT, 'session calendar records are immutable'); END;
+        CREATE TRIGGER IF NOT EXISTS trg_brain_calendar_decision_no_update
+        BEFORE UPDATE ON brain_session_calendar_decisions
+        BEGIN SELECT RAISE(ABORT, 'session calendar decisions are append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS trg_brain_calendar_decision_no_delete
+        BEFORE DELETE ON brain_session_calendar_decisions
+        BEGIN SELECT RAISE(ABORT, 'session calendar decisions are append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS trg_brain_calendar_audit_no_update
+        BEFORE UPDATE ON brain_session_calendar_audit
+        BEGIN SELECT RAISE(ABORT, 'session calendar audit is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS trg_brain_calendar_audit_no_delete
+        BEFORE DELETE ON brain_session_calendar_audit
+        BEGIN SELECT RAISE(ABORT, 'session calendar audit is append-only'); END;
+        """
+    )
+
 
 if __name__ == "__main__":
     init_db()
