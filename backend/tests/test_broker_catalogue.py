@@ -138,6 +138,16 @@ class BrokerConnectionIntentRouteTests(unittest.TestCase):
         self.assertEqual(other_list["connections"], [])
         self.assertFalse(owner_list["live_order_routing"])
 
+    def test_connection_intent_stores_canonical_platform_identifier(self):
+        created = self.owner_client.post(
+            "/broker-connections",
+            json={"broker_id": "exness", "platform": "mt5"},
+        )
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.json()["platform"], "MT5")
+        listed = self.owner_client.get("/broker-connections").json()
+        self.assertEqual(listed["connections"][0]["platform"], "MT5")
+
     def test_connection_intent_rejects_credentials_and_unknown_platforms(self):
         credential_payload = self.owner_client.post(
             "/broker-connections",

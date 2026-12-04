@@ -72,6 +72,10 @@ def _serialize(row):
 
 def create_connection_intent(participant_user_id, broker_id, platform):
     broker = _candidate(broker_id, platform)
+    canonical_platform = next(
+        item for item in broker["platform_candidates"]
+        if item.casefold() == platform.casefold()
+    )
     now = datetime.now(timezone.utc).isoformat()
     connection_id = str(uuid.uuid4())
     with get_connection() as connection:
@@ -83,7 +87,7 @@ def create_connection_intent(participant_user_id, broker_id, platform):
             ) VALUES (?, ?, ?, ?, 'REQUESTED', ?, ?)
             """,
             (connection_id, participant_user_id, broker["broker_id"],
-             platform, now, now),
+             canonical_platform, now, now),
         )
         row = connection.execute(
             """
