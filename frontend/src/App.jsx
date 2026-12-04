@@ -183,9 +183,18 @@ function StrategyLibrary({ token }) {
 }
 
 function ExecutionEventHistory({ events }) {
-  const formatTime = value => value
-    ? String(value).replace("T", " ").replace(/\\.\\d+$/, "") + " SAST"
-    : "Time not recorded";
+  const formatTime = value => {
+    if (!value) return "Time not recorded";
+    const raw = String(value);
+    const parsed = new Date(raw.includes("T") ? raw : raw.replace(" ", "T") + "Z");
+    return Number.isNaN(parsed.getTime())
+      ? raw
+      : parsed.toLocaleString("en-ZA", {
+          timeZone: "Africa/Johannesburg",
+          dateStyle: "medium",
+          timeStyle: "short"
+        }) + " SAST";
+  };
 
   return (
     <section className="panel execution-events-panel">
