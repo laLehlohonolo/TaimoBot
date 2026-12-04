@@ -1,4 +1,5 @@
 import os
+import asyncio
 import json
 import hashlib
 import sqlite3
@@ -6743,11 +6744,15 @@ class DailyMaintenanceTests(unittest.TestCase):
         app.dependency_overrides[current_user] = lambda: user or {
             "user_id": "inventory-admin", "email": "ops@example.com"
         }
+        async def idle_maintenance_scheduler():
+            await asyncio.Event().wait()
+
         try:
             with patch.dict(os.environ, {"TAIMOBOT_ADMIN_EMAILS": "ops@example.com"}):
                 with patch.object(maintenance_module, "BACKUP_DIR", Path(root)):
-                    with TestClient(app) as client:
-                        return client.get("/maintenance/recovery-artifact-inventory")
+                    with patch("app.main.maintenance_scheduler", new=idle_maintenance_scheduler):
+                        with TestClient(app) as client:
+                            return client.get("/maintenance/recovery-artifact-inventory")
         finally:
             app.dependency_overrides.clear()
             app.dependency_overrides.update(previous)
