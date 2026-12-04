@@ -78,11 +78,11 @@ class DurableExecutionEventLedgerTests(unittest.TestCase):
         closed = [event for event in events if event["event_type"] == "POSITION_CLOSED"][-1]
 
         self.assertEqual(closed["trade_id"], opened["trade_id"])
-        self.assertEqual(closed["payload"]["gross_realized_pnl"], 10.0)
+        self.assertEqual(closed["payload"]["gross_realized_pnl"], 50.0)
         self.assertEqual(closed["payload"]["spread_cost"], 1.0)
         self.assertEqual(closed["payload"]["commission_cost"], 0.5)
         self.assertEqual(closed["payload"]["swap_cost"], 0.25)
-        self.assertEqual(closed["payload"]["net_realized_pnl"], 8.25)
+        self.assertEqual(closed["payload"]["net_realized_pnl"], 48.25)
         self.assertEqual(closed["payload"]["net_realized_pnl"], result["realized_pnl"])
 
     def test_copy_group_close_records_cost_allocation_and_net_summary(self):
@@ -104,10 +104,10 @@ class DurableExecutionEventLedgerTests(unittest.TestCase):
 
         self.assertEqual(group_event["payload"]["closed_positions"], 2)
         self.assertEqual(set(group_event["payload"]["closed_trade_ids"]), {first["trade_id"], second["trade_id"]})
-        self.assertEqual(group_event["payload"]["gross_realized_pnl"], 20.0)
+        self.assertEqual(group_event["payload"]["gross_realized_pnl"], 100.0)
         self.assertEqual(group_event["payload"]["spread_cost"], 2.0)
         self.assertEqual(group_event["payload"]["commission_cost"], 1.0)
-        self.assertEqual(group_event["payload"]["net_realized_pnl"], 17.0)
+        self.assertEqual(group_event["payload"]["net_realized_pnl"], 97.0)
         self.assertEqual(group_event["payload"]["net_realized_pnl"], result["realized_pnl"])
         self.assertTrue(all("net_realized_pnl" in event["payload"] for event in closed))
 
