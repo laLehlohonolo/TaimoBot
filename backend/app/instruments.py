@@ -507,7 +507,10 @@ def validate_fx_conversion_snapshot(
         raise ValueError("FX quote base currency does not match the requested conversion direction.")
     if snapshot["quote_currency"].strip().upper() != to_currency:
         raise ValueError("FX quote quote currency does not match the requested conversion direction.")
-    if snapshot["pair"].strip().replace("/", "").replace("_", "").upper() != from_currency + to_currency:
+    normalized_pair = snapshot["pair"].strip().upper()
+    if not re.fullmatch(r"[A-Z]{3}(?:[/_]?)[A-Z]{3}", normalized_pair):
+        raise ValueError("FX quote pair must contain exactly two three-letter currency codes.")
+    if normalized_pair.replace("/", "").replace("_", "") != from_currency + to_currency:
         raise ValueError("FX quote pair does not match the requested conversion direction.")
 
     if isinstance(max_age_seconds, bool):
