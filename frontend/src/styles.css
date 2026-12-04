@@ -186,3 +186,5 @@ td{color:#c6d8cc}
 .execution-event-main small{font-size:10px;color:#779383}
 .execution-event-mark{display:grid;place-items:center;width:22px;height:22px;border:1px solid rgba(101,185,134,.28);border-radius:50%;color:#83d3a1;font-size:11px}
 .execution-events-footnote{margin:12px 0 0;padding-top:10px;border-top:1px solid rgba(145,181,156,.13);font-size:9px;color:#779383}
+
+.execution-events-more{margin-top:14px;width:100%}
