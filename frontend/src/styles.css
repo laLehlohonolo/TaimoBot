@@ -172,3 +172,17 @@ td{color:#c6d8cc}
 .order-panel>p{font-size:10px;line-height:1.6;margin:13px 0 0}
 .trades-panel table th:last-child,.trades-panel table td:last-child{white-space:nowrap}
 @media(max-width:520px){.order-form{grid-template-columns:1fr}.order-actions{display:grid;grid-template-columns:1fr}.order-actions button{width:100%}}
+
+/* Participant-facing, read-only execution ledger */
+.execution-events-panel{padding:20px;margin-top:12px}
+.execution-events-panel h3{margin:0;font-size:15px}
+.execution-events-note{font-size:11px;line-height:1.6;margin:10px 0 14px}
+.execution-event-list{display:grid;gap:0}
+.execution-event{display:grid;grid-template-columns:42px minmax(0,1fr) 24px;align-items:center;gap:10px;padding:12px 0;border-top:1px solid rgba(145,181,156,.13)}
+.execution-event-sequence{color:#8eaa98;font-size:10px;font-variant-numeric:tabular-nums}
+.execution-event-main{display:grid;gap:4px;min-width:0}
+.execution-event-main strong{font-size:11px;letter-spacing:.04em;color:#dcebe1}
+.execution-event-main span{font-size:10px;color:#a9c2b2;overflow-wrap:anywhere}
+.execution-event-main small{font-size:10px;color:#779383}
+.execution-event-mark{display:grid;place-items:center;width:22px;height:22px;border:1px solid rgba(101,185,134,.28);border-radius:50%;color:#83d3a1;font-size:11px}
+.execution-events-footnote{margin:12px 0 0;padding-top:10px;border-top:1px solid rgba(145,181,156,.13);font-size:9px;color:#779383}
