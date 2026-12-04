@@ -61,6 +61,7 @@ from .auth_routes import (
 )
 from .strategy_knowledge import list_strategies, create_strategy, get_strategy
 from .profit_taking import evaluate_position_profit, evaluate_group_profit
+from .event_ledger import list_execution_events
 from .safety import (
     activate_emergency_stop,
     deactivate_emergency_stop,
@@ -728,6 +729,25 @@ def account_history(account_id: str, user=Depends(current_user)):
             status_code=404,
             detail=str(error)
         )
+
+
+@app.get("/accounts/{account_id}/execution-events")
+def account_execution_events(
+    account_id: str,
+    limit: int = 100,
+    user=Depends(current_user)
+):
+    require_account_access(account_id, user)
+    try:
+        events = list_execution_events(account_id, limit=limit)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    return {
+        "account_id": account_id,
+        "count": len(events),
+        "events": events,
+        "mode": "paper_trading",
+    }
 
 
 @app.get("/accounts/{account_id}/trades")
