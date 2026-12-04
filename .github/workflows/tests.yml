@@ -2,9 +2,9 @@ name: TaimoBot application checks
 
 on:
   push:
-    branches: [main, feature/participant-execution-history-panel-2026-12-04, fix/recent-execution-history-window-2026-12-04, fix/execution-history-panel-resilience-2026-12-04, feature/paginated-execution-event-history-2026-12-04]
+    branches: [main, feature/participant-execution-history-panel-2026-12-04, fix/recent-execution-history-window-2026-12-04, fix/execution-history-panel-resilience-2026-12-04, feature/paginated-execution-event-history-2026-12-04, feature/participant-history-load-older-2026-12-04]
   pull_request:
-    branches: [main, feature/account-execution-event-history-api-2026-12-04, feature/participant-execution-history-panel-2026-12-04, fix/recent-execution-history-window-2026-12-04, fix/execution-history-panel-resilience-2026-12-04]
+    branches: [main, feature/account-execution-event-history-api-2026-12-04, feature/participant-execution-history-panel-2026-12-04, fix/recent-execution-history-window-2026-12-04, fix/execution-history-panel-resilience-2026-12-04, feature/paginated-execution-event-history-2026-12-04]
   workflow_dispatch:
 
 jobs:
