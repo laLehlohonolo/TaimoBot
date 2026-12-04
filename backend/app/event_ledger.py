@@ -45,7 +45,7 @@ def append_execution_event(
 
 
 def list_execution_events(account_id, limit=100):
-    """Read a bounded, sequence-ordered execution history."""
+    """Read the newest bounded history in ascending lifecycle order."""
     from .database import get_connection
 
     account = str(account_id).strip()
@@ -60,10 +60,16 @@ def list_execution_events(account_id, limit=100):
             SELECT sequence, event_id, event_type, account_id,
                    trade_id, client_order_id, group_id,
                    payload_json, created_at
-            FROM execution_events
-            WHERE account_id = ?
+            FROM (
+                SELECT sequence, event_id, event_type, account_id,
+                       trade_id, client_order_id, group_id,
+                       payload_json, created_at
+                FROM execution_events
+                WHERE account_id = ?
+                ORDER BY sequence DESC
+                LIMIT ?
+            )
             ORDER BY sequence ASC
-            LIMIT ?
             """,
             (account, limit),
         ).fetchall()
