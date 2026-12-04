@@ -182,6 +182,43 @@ function StrategyLibrary({ token }) {
   );
 }
 
+function ExecutionEventHistory({ events }) {
+  const formatTime = value => value
+    ? String(value).replace("T", " ").replace(/\\.\\d+$/, "") + " SAST"
+    : "Time not recorded";
+
+  return (
+    <section className="panel execution-events-panel">
+      <div className="table-heading">
+        <div><p className="eyebrow">APPEND-ONLY PAPER LEDGER</p><h3>Execution history</h3></div>
+        <span className="muted">{events.length} events</span>
+      </div>
+      <p className="muted execution-events-note">A chronological record of order acceptance, risk approval and position lifecycle events for this account.</p>
+      {events.length === 0 ? (
+        <p className="muted">No execution events recorded yet. Events appear here when paper orders are accepted and positions change state.</p>
+      ) : (
+        <div className="execution-event-list">
+          {events.map(event => {
+            const reference = event.trade_id || event.group_id || event.client_order_id || event.event_id;
+            return (
+              <article className="execution-event" key={event.event_id}>
+                <span className="execution-event-sequence">#{event.sequence}</span>
+                <div className="execution-event-main">
+                  <strong>{String(event.event_type || "EVENT").replaceAll("_", " ")}</strong>
+                  <span>{reference ? "Reference: " + reference : "Lifecycle evidence"}</span>
+                  <small>{formatTime(event.created_at)}</small>
+                </div>
+                <span className="execution-event-mark" aria-hidden="true">✓</span>
+              </article>
+            );
+          })}
+        </div>
+      )}
+      <p className="execution-events-footnote">Read-only evidence · account-scoped · paper trading only</p>
+    </section>
+  );
+}
+
 function WelcomeCelebration({ onClose }) {
   return (
     <div className="welcome-overlay" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
@@ -223,6 +260,7 @@ export default function App() {
   const [account, setAccount] = useState(null);
   const [risk, setRisk] = useState(null);
   const [trades, setTrades] = useState([]);
+  const [executionEvents, setExecutionEvents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [lastChecked, setLastChecked] = useState(null);
@@ -276,6 +314,7 @@ export default function App() {
       setAccount(null);
       setRisk(null);
       setTrades([]);
+      setExecutionEvents([]);
       return;
     }
     setLoading(true);
@@ -284,16 +323,19 @@ export default function App() {
       const [accountResult, riskResult, tradeResult] = await Promise.all([
         apiRequest("/accounts/" + encodeURIComponent(accountId), {}, token),
         apiRequest("/accounts/" + encodeURIComponent(accountId) + "/risk", {}, token),
-        apiRequest("/accounts/" + encodeURIComponent(accountId) + "/trades", {}, token)
+        apiRequest("/accounts/" + encodeURIComponent(accountId) + "/trades", {}, token),
+        apiRequest("/accounts/" + encodeURIComponent(accountId) + "/execution-events?limit=100", {}, token)
       ]);
       setAccount(accountResult);
       setRisk(riskResult);
       setTrades(tradeResult.trades || []);
+      setExecutionEvents(eventResult.events || []);
       setLastChecked(new Date());
     } catch (err) {
       setAccount(null);
       setRisk(null);
       setTrades([]);
+      setExecutionEvents([]);
       setError(err instanceof Error ? err.message : "Could not load account details.");
     } finally {
       setLoading(false);
@@ -320,6 +362,7 @@ export default function App() {
       setAccount(null);
       setRisk(null);
       setTrades([]);
+      setExecutionEvents([]);
     }
   }, [session, loadAccounts]);
   useEffect(() => {
@@ -328,6 +371,7 @@ export default function App() {
       setAccount(null);
       setRisk(null);
       setTrades([]);
+      setExecutionEvents([]);
     }
   }, [session, selectedId, loadSelectedAccount]);
 
@@ -536,6 +580,7 @@ export default function App() {
                   <div className="panel trades-panel"><div className="table-heading"><h3>Recent trades</h3><span className="muted">{trades.length} records</span></div>
                     {trades.length === 0 ? <p className="muted">No trades recorded for this account.</p> : <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Side</th><th>Entry</th><th>Stop loss</th><th>Risk</th><th>Status</th><th>Realized P&L</th><th>Actions</th></tr></thead><tbody>{trades.map(trade => <tr key={trade.trade_id}><td>{trade.symbol}</td><td>{trade.side}</td><td>{Number(trade.entry_price).toFixed(2)}</td><td>{Number(trade.stop_loss).toFixed(2)}</td><td>R {Number(trade.risk_amount).toFixed(2)}</td><td><span className={"trade-status " + trade.status.toLowerCase()}>{trade.status}</span></td><td>R {Number(trade.realized_pnl).toFixed(2)}</td><td>{trade.status === "OPEN" && <button className="text-button" disabled={closeBusy === trade.trade_id} onClick={() => closePaperTrade(trade)}>{closeBusy === trade.trade_id ? "Closing…" : "Close paper"}</button>}</td></tr>)}</tbody></table></div>}
                   </div>
+                  <ExecutionEventHistory events={executionEvents} />
                 </>
               ) : <div className="panel empty-state"><h2>{accounts.length ? "Select an account" : "Your paper workspace is ready"}</h2><p className="muted">{accounts.length ? "Choose an account to inspect its balance, risk and trade history." : "Create your first paper account to begin tracking simulated activity."}</p></div>}
             </div>
