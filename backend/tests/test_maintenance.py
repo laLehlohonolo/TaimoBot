@@ -40,6 +40,11 @@ from app.database import init_db
 from app.safety import deactivate_emergency_stop, require_trading_enabled
 
 
+async def _no_background_maintenance_scheduler():
+    """Keep API tests deterministic; scheduler timing is tested separately."""
+    return None
+
+
 def _crash_after_acquiring_restore_lock(ready):
     acquire_restore_lock("7" * 32, timeout_seconds=1.0)
     ready.set()
@@ -6746,8 +6751,12 @@ class DailyMaintenanceTests(unittest.TestCase):
         try:
             with patch.dict(os.environ, {"TAIMOBOT_ADMIN_EMAILS": "ops@example.com"}):
                 with patch.object(maintenance_module, "BACKUP_DIR", Path(root)):
-                    with TestClient(app) as client:
-                        return client.get("/maintenance/recovery-artifact-inventory")
+                    # TestClient enters the real app lifespan. During the SAST
+                    # maintenance window that would launch a real maintenance
+                    # run against this test's temporary backup directory.
+                    with patch("app.main.maintenance_scheduler", new=_no_background_maintenance_scheduler):
+                        with TestClient(app) as client:
+                            return client.get("/maintenance/recovery-artifact-inventory")
         finally:
             app.dependency_overrides.clear()
             app.dependency_overrides.update(previous)
