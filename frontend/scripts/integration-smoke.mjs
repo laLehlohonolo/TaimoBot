@@ -209,6 +209,68 @@ for (const [name, check] of sequentialOrderChecks) {
 }
 console.log("TAIMOBOT PAPER ORDER CHECKS: 10/10 PASSED SEQUENTIALLY.");
 
+// Simulate a transport failure after the server commits an order. The first
+// response is deliberately discarded; the retry must replay the committed
+// result without opening a second position or appending duplicate events.
+const retryAccountId = "RETRY-" + unique;
+const retryAccountCreated = await request("/accounts", {
+  method: "POST",
+  token,
+  body: { account_id: retryAccountId, starting_balance: 10000 }
+});
+assert(retryAccountCreated.response.status === 200, "Retry test account creation failed.");
+
+const uncertainOrderId = "INT-LOST-RESPONSE-" + unique;
+const uncertainOrderPayload = {
+  account_id: retryAccountId,
+  client_order_id: uncertainOrderId,
+  symbol: "XAUUSD",
+  side: "BUY",
+  entry_price: 2000,
+  stop_loss: 1990
+};
+let simulatedTransportFailure = false;
+try {
+  const committed = await request("/trades", {
+    method: "POST",
+    token,
+    body: uncertainOrderPayload
+  });
+  assert(committed.response.status === 200, "Initial uncertain-outcome order did not commit.");
+  // Drop the result locally to model a lost response after server commit.
+  throw new Error("Simulated client disconnect after server commit.");
+} catch {
+  simulatedTransportFailure = true;
+}
+assert(simulatedTransportFailure, "The uncertain-response scenario was not exercised.");
+
+const recoveredRetry = await request("/trades", {
+  method: "POST",
+  token,
+  body: uncertainOrderPayload
+});
+assert(recoveredRetry.response.status === 200, "Retry after simulated lost response failed.");
+assert(recoveredRetry.payload.idempotent_replay === true, "Retry did not replay the committed order.");
+assert(recoveredRetry.payload.client_order_id === uncertainOrderId, "Retry returned a different order identity.");
+
+const [retryHistory, retryEvents, retryRisk] = await Promise.all([
+  request("/accounts/" + encodeURIComponent(retryAccountId) + "/trades", { token }),
+  request("/accounts/" + encodeURIComponent(retryAccountId) + "/execution-events?limit=100", { token }),
+  request("/accounts/" + encodeURIComponent(retryAccountId) + "/risk", { token })
+]);
+assert(retryHistory.response.status === 200, "Retry account trade history could not be read.");
+assert(retryHistory.payload.trades.filter(item => item.client_order_id === uncertainOrderId).length === 1, "Lost-response retry created more than one trade.");
+assert(retryEvents.response.status === 200, "Retry account execution events could not be read.");
+assert(retryEvents.payload.events.filter(item => item.client_order_id === uncertainOrderId).length === 3, "Lost-response retry appended duplicate execution events.");
+assert(retryRisk.response.status === 200 && Math.abs(retryRisk.payload.current_open_risk - 50) < 1e-8, "Lost-response retry reserved risk more than once.");
+const recoveredClose = await request("/trades/" + encodeURIComponent(recoveredRetry.payload.trade_id) + "/close", {
+  method: "POST",
+  token,
+  body: { exit_price: 2000 }
+});
+assert(recoveredClose.response.status === 200 && recoveredClose.payload.status === "CLOSED", "Recovered retry test position did not close.");
+console.log("PASS: A retry after a simulated lost response replays one committed order without duplicate trades, events or risk.");
+
 const followerAccountId = "COPY-FOLLOWER-" + unique;
 let copyRelationshipId;
 let copiedSourceTrade;
