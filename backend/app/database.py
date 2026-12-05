@@ -541,6 +541,36 @@ def init_db():
 
         seed_strategy_knowledge(connection)
 
+        connection.execute("""CREATE TABLE IF NOT EXISTS brain_session_calendars (
+            calendar_id TEXT PRIMARY KEY, provider TEXT NOT NULL, symbol TEXT NOT NULL,
+            version INTEGER NOT NULL CHECK(version > 0), status TEXT NOT NULL,
+            source_verified INTEGER NOT NULL DEFAULT 0 CHECK(source_verified IN (0,1)),
+            admin_reviewed INTEGER NOT NULL DEFAULT 0 CHECK(admin_reviewed IN (0,1)),
+            submitted_by TEXT NOT NULL, reviewed_by TEXT, record_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(provider, symbol, version))""")
+        connection.execute("""CREATE TABLE IF NOT EXISTS brain_session_calendar_decisions (
+            decision_id TEXT PRIMARY KEY, calendar_id TEXT NOT NULL, actor_user_id TEXT NOT NULL,
+            actor_email TEXT NOT NULL, decision TEXT NOT NULL CHECK(decision IN ('VERIFY_SOURCE','APPROVE_CALENDAR','REJECT_CALENDAR')),
+            rationale TEXT NOT NULL, evidence_url TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(calendar_id) REFERENCES brain_session_calendars(calendar_id))""")
+        connection.execute("""CREATE TABLE IF NOT EXISTS brain_session_calendar_audit (
+            audit_id TEXT PRIMARY KEY, calendar_id TEXT NOT NULL, event_type TEXT NOT NULL,
+            actor_user_id TEXT NOT NULL, details_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(calendar_id) REFERENCES brain_session_calendars(calendar_id))""")
+        connection.execute("""CREATE TRIGGER IF NOT EXISTS trg_brain_calendar_record_immutable
+            BEFORE UPDATE OF record_json ON brain_session_calendars
+            BEGIN SELECT RAISE(ABORT, 'calendar source record is immutable'); END""")
+        connection.execute("""CREATE TRIGGER IF NOT EXISTS trg_brain_calendar_no_delete
+            BEFORE DELETE ON brain_session_calendars
+            BEGIN SELECT RAISE(ABORT, 'calendar registry is append-only'); END""")
+        for table in ("brain_session_calendar_decisions","brain_session_calendar_audit"):
+            connection.execute(f"""CREATE TRIGGER IF NOT EXISTS trg_{table}_no_update
+                BEFORE UPDATE ON {table} BEGIN SELECT RAISE(ABORT, 'calendar history is append-only'); END""")
+            connection.execute(f"""CREATE TRIGGER IF NOT EXISTS trg_{table}_no_delete
+                BEFORE DELETE ON {table} BEGIN SELECT RAISE(ABORT, 'calendar history is append-only'); END""")
+
         migrate_trade_columns(connection)
         migrate_trade_cost_ledger(connection)
         migrate_account_ownership(connection)
