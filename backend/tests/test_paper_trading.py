@@ -1074,6 +1074,87 @@ class PaperTradingTests(unittest.TestCase):
 
         self.assertEqual(count, 1)
 
+    def test_concurrent_authenticated_api_duplicate_requests_create_only_one_trade(self):
+        start = Barrier(2)
+        payload = {
+            "account_id": "TEST-001",
+            "client_order_id": "API-CONCURRENT-DUPLICATE",
+            "symbol": "XAUUSD",
+            "side": "BUY",
+            "entry_price": 4000,
+            "stop_loss": 3990,
+        }
+        authorization = self.client.headers["Authorization"]
+
+        def submit_duplicate():
+            with TestClient(app) as client:
+                client.headers.update({"Authorization": authorization})
+                start.wait()
+                response = client.post("/trades", json=payload)
+                return response.status_code
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            statuses = list(executor.map(lambda _: submit_duplicate(), range(2)))
+
+        self.assertEqual(statuses.count(200), 1)
+        self.assertEqual(statuses.count(400), 1)
+
+        with database.get_connection() as connection:
+            count = connection.execute(
+                """
+                SELECT COUNT(*) AS total
+                FROM trades
+                WHERE client_order_id = 'API-CONCURRENT-DUPLICATE'
+                """
+            ).fetchone()["total"]
+        self.assertEqual(count, 1)
+
+    def test_concurrent_authenticated_api_orders_cannot_exceed_one_percent_risk(self):
+        start = Barrier(3)
+        authorization = self.client.headers["Authorization"]
+
+        def submit_order(order_id):
+            payload = {
+                "account_id": "TEST-001",
+                "client_order_id": order_id,
+                "symbol": "XAUUSD",
+                "side": "BUY",
+                "entry_price": 4000,
+                "stop_loss": 3990,
+            }
+            with TestClient(app) as client:
+                client.headers.update({"Authorization": authorization})
+                start.wait()
+                response = client.post("/trades", json=payload)
+                return response.status_code
+
+        order_ids = (
+            "API-CONCURRENT-RISK-A",
+            "API-CONCURRENT-RISK-B",
+            "API-CONCURRENT-RISK-C",
+        )
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            statuses = list(executor.map(submit_order, order_ids))
+
+        self.assertEqual(statuses.count(200), 2)
+        self.assertEqual(statuses.count(400), 1)
+
+        with database.get_connection() as connection:
+            totals = connection.execute(
+                """
+                SELECT
+                    COUNT(*) AS open_positions,
+                    COALESCE(SUM(risk_amount), 0) AS total_open_risk
+                FROM trades
+                WHERE account_id = 'TEST-001'
+                  AND status = 'OPEN'
+                """
+            ).fetchone()
+
+        self.assertEqual(totals["open_positions"], 2)
+        self.assertAlmostEqual(totals["total_open_risk"], 100.0, places=8)
+        self.assertLessEqual(totals["total_open_risk"], 100.0)
+
     def test_small_risk_reservations_keep_precision_and_enforce_one_percent_cap(self):
         create_paper_account("SMALL-BALANCE", 1.00, owner_user_id=self.user_id)
 
