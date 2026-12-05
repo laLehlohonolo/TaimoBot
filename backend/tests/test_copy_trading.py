@@ -458,6 +458,7 @@ class CopyTradingDatabaseTests(unittest.TestCase):
         self.assertEqual(follower_status, "CLOSED")
         self.assertEqual(execution_status, "CLOSED")
 
+    # Closed-source recovery must reconcile records, never reopen positions.
     def test_closed_source_recovers_pending_execution_for_already_closed_follower(self):
         relationship_id = self.create_relationship("REL-CLOSED-SOURCE-RECOVERY")
         source = self.open_trade("SOURCE-001", "SOURCE-ORDER-CLOSED-RECOVERY")
