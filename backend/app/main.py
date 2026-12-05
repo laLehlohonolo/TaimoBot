@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException
-from pydantic import BaseModel, Field, StrictFloat
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat
 
 from .database import init_db, get_connection
 from .maintenance_scheduler import (
@@ -36,7 +36,6 @@ from .execution import (
     create_position_group,
     get_position_group,
     open_paper_trade,
-    get_open_risk,
     validate_symbol,
     DEFAULT_SYMBOL,
     create_copy_relationship,
@@ -107,6 +106,8 @@ class RiskPreviewRequest(BaseModel):
 
 
 class AccountRiskPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     entry_price: float = Field(gt=0)
     stop_loss: float = Field(gt=0)
     side: Literal["BUY", "SELL"]
