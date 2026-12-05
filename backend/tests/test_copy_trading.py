@@ -1065,12 +1065,21 @@ class CopyTradingDatabaseTests(unittest.TestCase):
             entry_price=4000,
             stop_loss=3990,
             symbol="XAUUSD",
-            copy_source_trade_id=other_source["trade_id"],
         )
+        # Model a pre-existing follower position whose source link is
+        # inconsistent with the deterministic order ID being reconciled.
         with database.get_connection() as connection:
             connection.execute(
-                "UPDATE trades SET client_order_id = ? WHERE trade_id = ?",
-                (expected_copy_order_id, unrelated_follower["trade_id"])
+                """
+                UPDATE trades
+                SET client_order_id = ?, copied_from_trade_id = ?
+                WHERE trade_id = ?
+                """,
+                (
+                    expected_copy_order_id,
+                    other_source["trade_id"],
+                    unrelated_follower["trade_id"],
+                )
             )
 
         close_trade_with_copies(source["trade_id"], 4010)
