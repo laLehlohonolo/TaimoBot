@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   clearPendingOrderAttempt,
   loadPendingOrderAttempt,
+  loadPendingOrderAttempts,
   savePendingOrderAttempt
 } from "../src/pendingOrderStorage.js";
 
@@ -98,4 +99,56 @@ test("storage failures do not crash order submission", () => {
   assert.equal(savePendingOrderAttempt(brokenStorage, attempt, 1000), false);
   assert.equal(loadPendingOrderAttempt(brokenStorage, "TEST-001", 2000), null);
   assert.equal(clearPendingOrderAttempt(brokenStorage, attempt.clientOrderId, attempt.accountId), false);
+});
+
+test("keeps separate unresolved attempts when the participant changes order details", () => {
+  const storage = createStorage();
+  const changed = {
+    ...attempt,
+    fingerprint: '{"account_id":"TEST-001","symbol":"EURUSD"}',
+    clientOrderId: "WEB-RETRY-TWO"
+  };
+  assert.equal(savePendingOrderAttempt(storage, attempt, 1000), true);
+  assert.equal(savePendingOrderAttempt(storage, changed, 2000), true);
+  assert.deepEqual(loadPendingOrderAttempts(storage, "TEST-001", 3000), [
+    attempt,
+    changed
+  ]);
+});
+
+test("clearing one successful attempt preserves another unresolved attempt for that account", () => {
+  const storage = createStorage();
+  const changed = {
+    ...attempt,
+    fingerprint: '{"account_id":"TEST-001","symbol":"EURUSD"}',
+    clientOrderId: "WEB-RETRY-TWO"
+  };
+  savePendingOrderAttempt(storage, attempt, 1000);
+  savePendingOrderAttempt(storage, changed, 2000);
+  assert.equal(clearPendingOrderAttempt(storage, attempt.clientOrderId, "TEST-001"), true);
+  assert.deepEqual(loadPendingOrderAttempts(storage, "TEST-001", 3000), [changed]);
+});
+
+test("saving a new key for the same order fingerprint replaces only that order's old key", () => {
+  const storage = createStorage();
+  const replacement = { ...attempt, clientOrderId: "WEB-RETRY-REPLACEMENT" };
+  const other = {
+    ...attempt,
+    fingerprint: '{"account_id":"TEST-001","symbol":"EURUSD"}',
+    clientOrderId: "WEB-RETRY-OTHER"
+  };
+  savePendingOrderAttempt(storage, attempt, 1000);
+  savePendingOrderAttempt(storage, other, 1000);
+  savePendingOrderAttempt(storage, replacement, 2000);
+  assert.deepEqual(loadPendingOrderAttempts(storage, "TEST-001", 3000), [
+    other,
+    replacement
+  ]);
+});
+
+test("migrates a previous account-scoped single-record key to the multi-attempt format", () => {
+  const storage = createStorage();
+  storage.setItem(key("TEST-001"), JSON.stringify({ ...attempt, createdAt: 1000 }));
+  assert.deepEqual(loadPendingOrderAttempts(storage, "TEST-001", 2000), [attempt]);
+  assert.ok(Array.isArray(JSON.parse(storage.getItem(key("TEST-001")))));
 });
