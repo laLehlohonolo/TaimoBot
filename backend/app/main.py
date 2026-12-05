@@ -1106,3 +1106,9 @@ def strategy_details(strategy_id: str, user=Depends(current_user)):
     if strategy is None:
         raise HTTPException(status_code=404, detail="Strategy not found.")
     return strategy
+
+
+@app.get("/healthz")
+def health_check():
+    """Lightweight platform health probe; does not expose account or trading data."""
+    return {"status": "ok", "service": "taimobot-api", "trading_mode": "paper"}
