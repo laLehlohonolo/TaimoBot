@@ -131,13 +131,14 @@ const sequentialOrderChecks = [
     assert(opened.response.status === 200 && opened.payload.trade_id, "First paper order failed: " + JSON.stringify(opened.payload));
     firstTrade = opened.payload;
   }],
-  ["03 reject duplicate order ID", async () => {
+  ["03 replay duplicate order ID safely", async () => {
     const duplicate = await request("/trades", {
       method: "POST",
       token,
       body: { account_id: accountId, client_order_id: firstOrderId, symbol: "XAUUSD", side: "BUY", entry_price: 2000, stop_loss: 1990 }
     });
-    assert(duplicate.response.status === 400, "Duplicate client order ID was not rejected.");
+    assert(duplicate.response.status === 200, "Identical order retry did not return the original result.");
+    assert(duplicate.payload.trade_id === firstTrade.trade_id && duplicate.payload.idempotent_replay === true, "Identical order retry did not replay the original trade.");
   }],
   ["04 reject invalid BUY stop loss", async () => {
     const invalid = await request("/trades", {
