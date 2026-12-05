@@ -44,9 +44,15 @@ export function loadPendingOrderAttempt(storage, accountId, now = Date.now()) {
   }
 }
 
-export function clearPendingOrderAttempt(storage) {
+export function clearPendingOrderAttempt(storage, expectedClientOrderId) {
   if (!storage) return false;
   try {
+    if (expectedClientOrderId) {
+      const raw = storage.getItem(STORAGE_KEY);
+      if (!raw) return true;
+      const saved = JSON.parse(raw);
+      if (saved?.clientOrderId !== expectedClientOrderId) return false;
+    }
     storage.removeItem(STORAGE_KEY);
     return true;
   } catch {
