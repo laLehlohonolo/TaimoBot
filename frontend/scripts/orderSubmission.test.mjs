@@ -46,3 +46,26 @@ test("normalized symbol and side formatting preserve the same order identity", (
   );
   assert.equal(normalized.clientOrderId, "WEB-ONE");
 });
+
+test("same-tab submission guard rejects a second in-flight submit", async () => {
+  const { tryAcquireOrderSubmission, releaseOrderSubmission } = await import("../src/orderSubmission.js");
+  const lock = { current: false };
+  assert.equal(tryAcquireOrderSubmission(lock), true);
+  assert.equal(tryAcquireOrderSubmission(lock), false);
+  assert.equal(lock.current, true);
+  assert.equal(releaseOrderSubmission(lock), true);
+  assert.equal(lock.current, false);
+  assert.equal(tryAcquireOrderSubmission(lock), true);
+});
+
+test("submission guard can be released after a failed request", async () => {
+  const { tryAcquireOrderSubmission, releaseOrderSubmission } = await import("../src/orderSubmission.js");
+  const lock = { current: false };
+  assert.equal(tryAcquireOrderSubmission(lock), true);
+  try {
+    throw new Error("simulated network failure");
+  } catch {
+    releaseOrderSubmission(lock);
+  }
+  assert.equal(tryAcquireOrderSubmission(lock), true);
+});
