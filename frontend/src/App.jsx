@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mergeExecutionEventPages } from "./executionHistory.js";
 import { isSelectedAccount } from "./accountSelection.js";
+import { isOrderPreviewForAccount } from "./orderPreview.js";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
 
@@ -472,6 +473,10 @@ export default function App() {
     }
   }, [session, loadAccounts]);
   useEffect(() => {
+    setOrderPreview(null);
+    setOrderBusy(false);
+  }, [selectedId]);
+  useEffect(() => {
     if (session?.access_token && selectedId) loadSelectedAccount(session.access_token, selectedId);
     else {
       setAccount(null);
@@ -511,6 +516,7 @@ export default function App() {
   async function previewPaperOrder(event) {
     event.preventDefault();
     if (!session?.access_token || !account || !risk) return;
+    const accountId = account.account_id;
     setError("");
     setOrderPreview(null);
     setOrderBusy(true);
@@ -527,47 +533,56 @@ export default function App() {
           side: orderSide
         })
       });
+      if (selectedAccountRef.current !== accountId) return;
       const projectedRisk = Number(risk.current_open_risk) + Number(result.risk_amount);
       if (projectedRisk > Number(risk.maximum_risk_amount) + 1e-9) {
         throw new Error("This position would exceed the remaining combined account risk budget. Reduce the position risk or close an existing position first.");
       }
-      setOrderPreview({ ...result, assignedRisk, projectedRisk });
+      setOrderPreview({ ...result, account_id: accountId, assignedRisk, projectedRisk });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Risk preview failed.");
+      if (selectedAccountRef.current === accountId) {
+        setError(err instanceof Error ? err.message : "Risk preview failed.");
+      }
     } finally {
-      setOrderBusy(false);
+      if (selectedAccountRef.current === accountId) setOrderBusy(false);
     }
   }
 
   async function submitPaperOrder(event) {
     event.preventDefault();
-    if (!session?.access_token || !account) return;
+    if (!session?.access_token || !account || selectedAccountRef.current !== account.account_id) return;
+    const accountId = account.account_id;
+    const matchingPreview = isOrderPreviewForAccount(orderPreview, accountId) ? orderPreview : null;
     setOrderBusy(true);
     setError("");
     try {
       await apiRequest("/trades", {
         method: "POST",
         body: JSON.stringify({
-          account_id: account.account_id,
+          account_id: accountId,
           client_order_id: "WEB-" + crypto.randomUUID(),
           symbol: orderSymbol.trim().toUpperCase(),
           side: orderSide,
           entry_price: Number(entryPrice),
           stop_loss: Number(stopLoss),
           take_profit: takeProfit.trim() ? Number(takeProfit) : null,
-          risk_percent: orderPreview?.assignedRisk ?? 1.0
+          risk_percent: matchingPreview?.assignedRisk ?? 1.0
         })
       }, session.access_token);
-      setEntryPrice("");
-      setStopLoss("");
-      setTakeProfit("");
-      setOrderPreview(null);
-      await loadSelectedAccount(session.access_token, account.account_id);
+      if (selectedAccountRef.current === accountId) {
+        setEntryPrice("");
+        setStopLoss("");
+        setTakeProfit("");
+        setOrderPreview(null);
+      }
+      await loadSelectedAccount(session.access_token, accountId);
       await loadAccounts(session.access_token);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Paper order was rejected.");
+      if (selectedAccountRef.current === accountId) {
+        setError(err instanceof Error ? err.message : "Paper order was rejected.");
+      }
     } finally {
-      setOrderBusy(false);
+      if (selectedAccountRef.current === accountId) setOrderBusy(false);
     }
   }
 
