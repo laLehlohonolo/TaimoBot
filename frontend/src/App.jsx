@@ -3,6 +3,7 @@ import { mergeExecutionEventPages } from "./executionHistory.js";
 import { isSelectedAccount } from "./accountSelection.js";
 import { isOrderPreviewForAccount } from "./orderPreview.js";
 import { createOrderAttempt } from "./orderSubmission.js";
+import { clearPendingOrderAttempt, loadPendingOrderAttempt, savePendingOrderAttempt } from "./pendingOrderStorage.js";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
 
@@ -285,7 +286,14 @@ export default function App() {
   const selectedAccountRef = useRef(selectedId);
   useEffect(() => { selectedAccountRef.current = selectedId; }, [selectedId]);
   const pendingOrderRef = useRef(null);
-  useEffect(() => { pendingOrderRef.current = null; }, [selectedId]);
+  useEffect(() => {
+    if (!selectedId) return;
+    if (typeof window === "undefined") {
+      pendingOrderRef.current = null;
+      return;
+    }
+    pendingOrderRef.current = loadPendingOrderAttempt(window.sessionStorage, selectedId);
+  }, [selectedId]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [lastChecked, setLastChecked] = useState(null);
@@ -571,6 +579,9 @@ export default function App() {
       () => "WEB-" + crypto.randomUUID()
     );
     pendingOrderRef.current = attempt;
+    if (typeof window !== "undefined") {
+      savePendingOrderAttempt(window.sessionStorage, attempt);
+    }
     setOrderBusy(true);
     setError("");
     try {
@@ -582,6 +593,9 @@ export default function App() {
         })
       }, session.access_token);
       pendingOrderRef.current = null;
+      if (typeof window !== "undefined") {
+        clearPendingOrderAttempt(window.sessionStorage);
+      }
       if (selectedAccountRef.current === accountId) {
         setEntryPrice("");
         setStopLoss("");
