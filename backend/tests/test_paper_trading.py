@@ -563,7 +563,6 @@ class PaperTradingTests(unittest.TestCase):
                 "side": "BUY",
                 "entry_price": 4000,
                 "stop_loss": 3990,
-                "risk_percent": 0.5
             }
         )
 
@@ -586,7 +585,6 @@ class PaperTradingTests(unittest.TestCase):
             "side": "BUY",
             "entry_price": 4000,
             "stop_loss": 3990,
-            "risk_percent": 0.5
         }
 
         first = self.client.post("/trades", json=payload)
@@ -617,7 +615,6 @@ class PaperTradingTests(unittest.TestCase):
                 "side": "BUY",
                 "entry_price": 4000,
                 "stop_loss": 3990,
-                "risk_percent": 0.5
             }
         )
         self.assertEqual(existing.status_code, 200)
@@ -635,7 +632,6 @@ class PaperTradingTests(unittest.TestCase):
                 "side": "BUY",
                 "entry_price": 4000,
                 "stop_loss": 3990,
-                "risk_percent": 0.5
             }
         )
         self.assertEqual(rejected.status_code, 400)
@@ -661,7 +657,6 @@ class PaperTradingTests(unittest.TestCase):
                 "side": "BUY",
                 "entry_price": 4000,
                 "stop_loss": 3990,
-                "risk_percent": 0.5
             }
         )
 
@@ -684,9 +679,12 @@ class PaperTradingTests(unittest.TestCase):
             }
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["risk_percent"], 0.5)
-        self.assertEqual(response.json()["risk_amount"], 50)
+        self.assertEqual(response.status_code, 422)
+        with database.get_connection() as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) FROM trades WHERE client_order_id = 'API-RISK-OVERRIDE'"
+            ).fetchone()[0]
+        self.assertEqual(count, 0)
 
     def test_api_rejects_invalid_symbol_format(self):
         response = self.client.post(
@@ -698,7 +696,6 @@ class PaperTradingTests(unittest.TestCase):
                 "side": "BUY",
                 "entry_price": 4000,
                 "stop_loss": 3990,
-                "risk_percent": 0.5
             }
         )
 
@@ -892,7 +889,6 @@ class PaperTradingTests(unittest.TestCase):
                     "side": "BUY",
                     "entry_price": 4000,
                     "stop_loss": 3990,
-                    "risk_percent": 0.5
                 }
             )
             self.assertEqual(response.status_code, 400)
