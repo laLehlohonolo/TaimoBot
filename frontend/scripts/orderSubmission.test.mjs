@@ -69,3 +69,17 @@ test("submission guard can be released after a failed request", async () => {
   }
   assert.equal(tryAcquireOrderSubmission(lock), true);
 });
+
+test("finds the matching retry key among multiple unresolved account attempts", () => {
+  const first = createOrderAttempt("TEST-001", order, null, () => "WEB-ONE");
+  const changedOrder = { ...order, symbol: "EURUSD" };
+  const second = createOrderAttempt("TEST-001", changedOrder, [first], () => "WEB-TWO");
+  const retryFirst = createOrderAttempt(
+    "TEST-001",
+    order,
+    [first, second],
+    () => "WEB-THREE"
+  );
+  assert.equal(retryFirst.clientOrderId, "WEB-ONE");
+  assert.equal(retryFirst, first);
+});
