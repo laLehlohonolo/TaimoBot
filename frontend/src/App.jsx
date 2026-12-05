@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { mergeExecutionEventPages } from "./executionHistory.js";
 import { isSelectedAccount } from "./accountSelection.js";
 import { isOrderPreviewForAccount } from "./orderPreview.js";
+import { createOrderAttempt } from "./orderSubmission.js";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
 
@@ -283,6 +284,8 @@ export default function App() {
   const [executionEventsRefreshing, setExecutionEventsRefreshing] = useState(false);
   const selectedAccountRef = useRef(selectedId);
   useEffect(() => { selectedAccountRef.current = selectedId; }, [selectedId]);
+  const pendingOrderRef = useRef(null);
+  useEffect(() => { pendingOrderRef.current = null; }, [selectedId]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [lastChecked, setLastChecked] = useState(null);
@@ -553,22 +556,32 @@ export default function App() {
     event.preventDefault();
     if (!session?.access_token || !account || selectedAccountRef.current !== account.account_id) return;
     const accountId = account.account_id;
-    const matchingPreview = isOrderPreviewForAccount(orderPreview, accountId) ? orderPreview : null;
+    const orderPayload = {
+      account_id: accountId,
+      symbol: orderSymbol.trim().toUpperCase(),
+      side: orderSide,
+      entry_price: Number(entryPrice),
+      stop_loss: Number(stopLoss),
+      take_profit: takeProfit.trim() ? Number(takeProfit) : null
+    };
+    const attempt = createOrderAttempt(
+      accountId,
+      orderPayload,
+      pendingOrderRef.current,
+      () => "WEB-" + crypto.randomUUID()
+    );
+    pendingOrderRef.current = attempt;
     setOrderBusy(true);
     setError("");
     try {
       await apiRequest("/trades", {
         method: "POST",
         body: JSON.stringify({
-          account_id: accountId,
-          client_order_id: "WEB-" + crypto.randomUUID(),
-          symbol: orderSymbol.trim().toUpperCase(),
-          side: orderSide,
-          entry_price: Number(entryPrice),
-          stop_loss: Number(stopLoss),
-          take_profit: takeProfit.trim() ? Number(takeProfit) : null
+          ...orderPayload,
+          client_order_id: attempt.clientOrderId
         })
       }, session.access_token);
+      pendingOrderRef.current = null;
       if (selectedAccountRef.current === accountId) {
         setEntryPrice("");
         setStopLoss("");

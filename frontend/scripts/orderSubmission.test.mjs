@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createOrderAttempt } from "../src/orderSubmission.js";
+
+const order = {
+  symbol: "xauusd",
+  side: "buy",
+  entry_price: 4000,
+  stop_loss: 3990,
+  take_profit: null
+};
+
+test("same account and unchanged order reuse the pending idempotency key", () => {
+  const first = createOrderAttempt("TEST-001", order, null, () => "WEB-ONE");
+  const retry = createOrderAttempt("TEST-001", { ...order }, first, () => "WEB-TWO");
+  assert.equal(retry.clientOrderId, "WEB-ONE");
+  assert.equal(retry, first);
+});
+
+test("changed order details receive a new idempotency key", () => {
+  const first = createOrderAttempt("TEST-001", order, null, () => "WEB-ONE");
+  const changed = createOrderAttempt(
+    "TEST-001",
+    { ...order, entry_price: 4001 },
+    first,
+    () => "WEB-TWO"
+  );
+  assert.equal(changed.clientOrderId, "WEB-TWO");
+  assert.notEqual(changed.fingerprint, first.fingerprint);
+});
+
+test("switching paper accounts never reuses the previous account key", () => {
+  const first = createOrderAttempt("TEST-001", order, null, () => "WEB-ONE");
+  const otherAccount = createOrderAttempt("TEST-002", order, first, () => "WEB-TWO");
+  assert.equal(otherAccount.clientOrderId, "WEB-TWO");
+  assert.equal(otherAccount.accountId, "TEST-002");
+});
+
+test("normalized symbol and side formatting preserve the same order identity", () => {
+  const first = createOrderAttempt("TEST-001", order, null, () => "WEB-ONE");
+  const normalized = createOrderAttempt(
+    "TEST-001",
+    { ...order, symbol: "XAUUSD", side: "BUY" },
+    first,
+    () => "WEB-TWO"
+  );
+  assert.equal(normalized.clientOrderId, "WEB-ONE");
+});
