@@ -389,6 +389,68 @@ class PaperTradingTests(unittest.TestCase):
             second_account_trade["total_open_risk"], 50
         )
 
+    def test_account_risk_preview_uses_server_owned_balance_and_profile(self):
+        response = self.client.post(
+            "/accounts/TEST-001/risk/preview",
+            json={"entry_price": 4000, "stop_loss": 3990, "side": "BUY"}
+        )
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertEqual(result["account_id"], "TEST-001")
+        self.assertEqual(result["account_balance"], 10000)
+        self.assertEqual(result["risk_profile"], "STANDARD")
+        self.assertEqual(result["assigned_risk_percent"], 0.5)
+        self.assertEqual(result["risk_amount"], 50)
+        self.assertEqual(result["projected_total_open_risk"], 50)
+        self.assertEqual(result["mode"], "paper_trading")
+
+    def test_account_risk_preview_includes_existing_open_exposure(self):
+        self.open_trade("PREVIEW-EXISTING-001")
+        response = self.client.post(
+            "/accounts/TEST-001/risk/preview",
+            json={"entry_price": 4000, "stop_loss": 3990, "side": "BUY"}
+        )
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertEqual(result["current_open_risk"], 50)
+        self.assertEqual(result["projected_total_open_risk"], 100)
+        self.assertEqual(result["remaining_risk_after_trade"], 0)
+
+    def test_account_risk_preview_rejects_order_over_remaining_budget(self):
+        self.open_trade("PREVIEW-EXISTING-001")
+        self.open_trade("PREVIEW-EXISTING-002")
+        response = self.client.post(
+            "/accounts/TEST-001/risk/preview",
+            json={"entry_price": 4000, "stop_loss": 3990, "side": "BUY"}
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("combined open account risk", response.json()["detail"])
+
+    def test_account_risk_preview_requires_authentication(self):
+        client = TestClient(app)
+        response = client.post(
+            "/accounts/TEST-001/risk/preview",
+            json={"entry_price": 4000, "stop_loss": 3990, "side": "BUY"}
+        )
+        self.assertEqual(response.status_code, 401)
+        client.close()
+
+    def test_account_risk_preview_hides_another_users_account(self):
+        other = register_user("other-paper@taimobot.local", "OtherPassphrase-2026-Secure!")
+        create_paper_account("OTHER-001", 30000, owner_user_id=other["user_id"])
+        response = self.client.post(
+            "/accounts/OTHER-001/risk/preview",
+            json={"entry_price": 4000, "stop_loss": 3990, "side": "BUY"}
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_account_risk_preview_rejects_invalid_directional_stop(self):
+        response = self.client.post(
+            "/accounts/TEST-001/risk/preview",
+            json={"entry_price": 4000, "stop_loss": 4010, "side": "BUY"}
+        )
+        self.assertEqual(response.status_code, 422)
+
     def test_account_risk_endpoint_reports_open_risk(self):
         self.open_trade("ORDER-API-001")
         self.open_trade("ORDER-API-002")
