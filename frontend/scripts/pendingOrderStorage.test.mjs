@@ -76,7 +76,7 @@ test("clears only the successful account's pending key", () => {
   const other = { ...attempt, accountId: "TEST-002", clientOrderId: "WEB-RETRY-TWO" };
   savePendingOrderAttempt(storage, attempt, 1000);
   savePendingOrderAttempt(storage, other, 1000);
-  assert.equal(clearPendingOrderAttempt(storage, attempt.clientOrderId, attempt.accountId), true);
+  assert.equal(clearPendingOrderAttempt(storage, attempt.clientOrderId, attempt.accountId, 2000), true);
   assert.equal(loadPendingOrderAttempt(storage, "TEST-001", 2000), null);
   assert.deepEqual(loadPendingOrderAttempt(storage, "TEST-002", 2000), other);
 });
@@ -86,7 +86,7 @@ test("an older in-flight success cannot clear a newer retry key for the same acc
   savePendingOrderAttempt(storage, attempt, 1000);
   const newer = { ...attempt, clientOrderId: "WEB-RETRY-TWO" };
   savePendingOrderAttempt(storage, newer, 2000);
-  assert.equal(clearPendingOrderAttempt(storage, attempt.clientOrderId, attempt.accountId), false);
+  assert.equal(clearPendingOrderAttempt(storage, attempt.clientOrderId, attempt.accountId, 3000), false);
   assert.deepEqual(loadPendingOrderAttempt(storage, "TEST-001", 3000), newer);
 });
 
@@ -125,7 +125,7 @@ test("clearing one successful attempt preserves another unresolved attempt for t
   };
   savePendingOrderAttempt(storage, attempt, 1000);
   savePendingOrderAttempt(storage, changed, 2000);
-  assert.equal(clearPendingOrderAttempt(storage, attempt.clientOrderId, "TEST-001"), true);
+  assert.equal(clearPendingOrderAttempt(storage, attempt.clientOrderId, "TEST-001", 3000), true);
   assert.deepEqual(loadPendingOrderAttempts(storage, "TEST-001", 3000), [changed]);
 });
 
