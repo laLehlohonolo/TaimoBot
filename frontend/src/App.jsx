@@ -350,6 +350,7 @@ export default function App() {
         apiRequest("/accounts/" + encodeURIComponent(accountId) + "/risk", {}, token),
         apiRequest("/accounts/" + encodeURIComponent(accountId) + "/trades", {}, token)
       ]);
+      if (selectedAccountRef.current !== accountId) return;
       setAccount(accountResult);
       setRisk(riskResult);
       setTrades(tradeResult.trades || []);
@@ -362,11 +363,13 @@ export default function App() {
         const eventResult = await apiRequest(
           "/accounts/" + encodeURIComponent(accountId) + "/execution-events?limit=100", {}, token
         );
+        if (selectedAccountRef.current !== accountId) return;
         setExecutionEvents(eventResult.events || []);
         setExecutionEventsHasMore(Boolean(eventResult.has_more));
         setExecutionEventsCursor(eventResult.next_before_sequence ?? null);
         setExecutionEventsError("");
       } catch (eventError) {
+        if (selectedAccountRef.current !== accountId) return;
         setExecutionEvents([]);
         setExecutionEventsHasMore(false);
         setExecutionEventsCursor(null);
@@ -374,6 +377,7 @@ export default function App() {
       }
       setLastChecked(new Date());
     } catch (err) {
+      if (selectedAccountRef.current !== accountId) return;
       setAccount(null);
       setRisk(null);
       setTrades([]);
@@ -383,7 +387,7 @@ export default function App() {
       setExecutionEventsCursor(null);
       setError(err instanceof Error ? err.message : "Could not load account details.");
     } finally {
-      setLoading(false);
+      if (selectedAccountRef.current === accountId) setLoading(false);
     }
   }, []);
 
