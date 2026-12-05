@@ -129,6 +129,8 @@ class PositionGroupRequest(BaseModel):
 
 
 class TradeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     account_id: str = Field(min_length=1, max_length=100)
     client_order_id: str = Field(min_length=1, max_length=100)
     symbol: str = Field(
@@ -140,7 +142,6 @@ class TradeRequest(BaseModel):
     side: Literal["BUY", "SELL"]
     entry_price: float = Field(gt=0)
     stop_loss: float = Field(gt=0)
-    risk_percent: float = Field(gt=0, le=1.0)
     take_profit: float | None = Field(default=None, gt=0)
     position_group_id: str | None = Field(
         default=None,
@@ -999,7 +1000,6 @@ def create_trade(request: TradeRequest, user=Depends(current_user)):
             side=request.side,
             entry_price=request.entry_price,
             stop_loss=request.stop_loss,
-            risk_percent=request.risk_percent,
             take_profit=request.take_profit,
             symbol=symbol,
             position_group_id=request.position_group_id
