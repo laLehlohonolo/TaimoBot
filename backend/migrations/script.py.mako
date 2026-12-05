@@ -11,8 +11,8 @@ depends_on: Union[str, Sequence[str], None] = ${repr(depends_on)}
 
 
 def upgrade() -> None:
-    ${exec(upgrades) if upgrades else 'pass')}
+    ${upgrades if upgrades else 'pass'}
 
 
 def downgrade() -> None:
-    ${exec(downgrades) if downgrades else 'pass')}
+    ${downgrades if downgrades else 'pass'}
