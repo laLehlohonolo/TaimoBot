@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mergeExecutionEventPages } from "./executionHistory.js";
+import { isSelectedAccount } from "./accountSelection.js";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
 
@@ -665,7 +666,7 @@ export default function App() {
             </aside>
 
             <div className="account-main">
-              {account ? (
+              {isSelectedAccount(account, selectedId) ? (
                 <>
                   <div className="workspace-heading"><div><p className="eyebrow">ACCOUNT / {account.account_id}</p><h2>Account overview</h2></div><StatusPill good={true}>Paper trading</StatusPill></div>
                   <div className="status-grid account-metrics">
@@ -692,7 +693,7 @@ export default function App() {
                   </div>
                   <ExecutionEventHistory events={executionEvents} error={executionEventsError} hasMore={executionEventsHasMore} loadingMore={executionEventsLoadingMore} onLoadMore={loadOlderExecutionEvents} refreshing={executionEventsRefreshing} onRefresh={refreshExecutionEvents} />
                 </>
-              ) : <div className="panel empty-state"><h2>{accounts.length ? "Select an account" : "Your paper workspace is ready"}</h2><p className="muted">{accounts.length ? "Choose an account to inspect its balance, risk and trade history." : "Create your first paper account to begin tracking simulated activity."}</p></div>}
+              ) : <div className="panel empty-state"><h2>{accounts.length ? "Select an account" : "Your paper workspace is ready"}</h2><p className="muted">{loading ? "Loading the selected account…" : accounts.length ? "Choose an account to inspect its balance, risk and trade history." : "Create your first paper account to begin tracking simulated activity."}</p></div>}
             </div>
           </div>
           <StrategyLibrary token={session.access_token} />
