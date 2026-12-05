@@ -1644,6 +1644,114 @@ class CopyTradingDatabaseTests(unittest.TestCase):
         self.assertIsNone(orphan_row["copied_from_trade_id"])
 
 
+    def test_mixed_multi_follower_copy_outcomes_remain_independent_on_retry(self):
+        # One follower is already at its 1% combined-risk ceiling; the other
+        # has available capacity. A rejection for one must not block the other.
+        with database.get_connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO paper_accounts
+                    (account_id, starting_balance, balance, risk_profile)
+                VALUES ('FOLLOWER-002', 5000, 5000, 'STANDARD')
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO copy_relationships (
+                    relationship_id, source_account_id, follower_account_id
+                )
+                VALUES
+                    ('REL-MIXED-001', 'SOURCE-001', 'FOLLOWER-001'),
+                    ('REL-MIXED-002', 'SOURCE-001', 'FOLLOWER-002')
+                """
+            )
+
+        self.open_trade("FOLLOWER-001", "FOLLOWER-MIXED-RISK-ORDER-1")
+        self.open_trade("FOLLOWER-001", "FOLLOWER-MIXED-RISK-ORDER-2")
+        source = self.open_trade("SOURCE-001", "SOURCE-ORDER-MIXED-FOLLOWERS")
+
+        first = replicate_open_trade(source["trade_id"])
+        self.assertEqual(first["eligible_followers"], 2)
+        self.assertEqual(first["successful_copies"], 1)
+        self.assertEqual(first["failed_copies"], 1)
+        first_by_follower = {
+            item["follower_account_id"]: item for item in first["copies"]
+        }
+        self.assertEqual(first_by_follower["FOLLOWER-001"]["status"], "FAILED")
+        self.assertEqual(first_by_follower["FOLLOWER-002"]["status"], "COPIED")
+
+        with database.get_connection() as connection:
+            before = {
+                row["follower_account_id"]: dict(row)
+                for row in connection.execute(
+                    """
+                    SELECT cr.follower_account_id, ce.status,
+                           ce.copied_trade_id, ce.failure_reason,
+                           ce.lease_token, ce.lease_expires_at
+                    FROM copy_executions ce
+                    JOIN copy_relationships cr
+                      ON cr.relationship_id = ce.relationship_id
+                    WHERE ce.source_trade_id = ?
+                    ORDER BY cr.follower_account_id
+                    """,
+                    (source["trade_id"],)
+                ).fetchall()
+            }
+
+        second = replicate_open_trade(source["trade_id"])
+        self.assertEqual(second["eligible_followers"], 2)
+        self.assertEqual(second["successful_copies"], 0)
+        self.assertEqual(second["failed_copies"], 1)
+        second_by_follower = {
+            item["follower_account_id"]: item for item in second["copies"]
+        }
+        self.assertEqual(second_by_follower["FOLLOWER-001"]["status"], "FAILED")
+        self.assertTrue(
+            second_by_follower["FOLLOWER-001"]["duplicate_prevented"]
+        )
+        self.assertEqual(
+            second_by_follower["FOLLOWER-002"]["status"], "DUPLICATE"
+        )
+        self.assertTrue(
+            second_by_follower["FOLLOWER-002"]["duplicate_prevented"]
+        )
+
+        with database.get_connection() as connection:
+            after = {
+                row["follower_account_id"]: dict(row)
+                for row in connection.execute(
+                    """
+                    SELECT cr.follower_account_id, ce.status,
+                           ce.copied_trade_id, ce.failure_reason,
+                           ce.lease_token, ce.lease_expires_at
+                    FROM copy_executions ce
+                    JOIN copy_relationships cr
+                      ON cr.relationship_id = ce.relationship_id
+                    WHERE ce.source_trade_id = ?
+                    ORDER BY cr.follower_account_id
+                    """,
+                    (source["trade_id"],)
+                ).fetchall()
+            }
+            follower_copy_counts = {
+                row["account_id"]: row["total"]
+                for row in connection.execute(
+                    """
+                    SELECT account_id, COUNT(*) AS total
+                    FROM trades
+                    WHERE copied_from_trade_id = ?
+                    GROUP BY account_id
+                    """,
+                    (source["trade_id"],)
+                ).fetchall()
+            }
+
+        self.assertEqual(after, before)
+        self.assertEqual(follower_copy_counts, {"FOLLOWER-002": 1})
+        self.assertEqual(after["FOLLOWER-001"]["status"], "FAILED")
+        self.assertEqual(after["FOLLOWER-002"]["status"], "COPIED")
+
+
 if __name__ == "__main__":
     unittest.main()
  
