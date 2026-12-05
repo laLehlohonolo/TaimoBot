@@ -362,6 +362,102 @@ class CopyTradingDatabaseTests(unittest.TestCase):
         self.assertEqual(copies, 1)
         self.assertEqual(executions, 1)
 
+    def test_expired_copy_lease_recovers_committed_follower_trade_without_duplicate(self):
+        relationship_id = self.create_relationship("REL-RECOVER-COMMITTED")
+        source = self.open_trade("SOURCE-001", "SOURCE-ORDER-RECOVER")
+        copy_order_id = f"COPY-{relationship_id}-{source['trade_id']}"
+
+        # Simulate a worker that committed the follower trade but stopped
+        # before it could finalize the corresponding copy-execution record.
+        follower_trade = open_paper_trade(
+            account_id="FOLLOWER-001",
+            client_order_id=copy_order_id,
+            side="BUY",
+            entry_price=4000,
+            stop_loss=3990,
+            symbol="XAUUSD"
+        )
+
+        with database.get_connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO copy_executions (
+                    copy_execution_id, relationship_id, source_trade_id,
+                    status, lease_token, lease_expires_at
+                )
+                VALUES (
+                    'COPY-RECOVERY-COMMITTED', ?, ?, 'PENDING',
+                    'interrupted-worker-token', datetime('now', '-1 minute')
+                )
+                """,
+                (relationship_id, source["trade_id"])
+            )
+
+        recovered = replicate_open_trade(source["trade_id"])
+        self.assertEqual(recovered["successful_copies"], 1)
+        self.assertEqual(recovered["copies"][0]["status"], "COPIED")
+        self.assertTrue(recovered["copies"][0]["duplicate_prevented"])
+        self.assertEqual(recovered["copies"][0]["copied_trade_id"], follower_trade["trade_id"])
+
+        with database.get_connection() as connection:
+            execution = connection.execute(
+                """
+                SELECT status, copied_trade_id, lease_token, lease_expires_at
+                FROM copy_executions
+                WHERE relationship_id = ? AND source_trade_id = ?
+                """,
+                (relationship_id, source["trade_id"])
+            ).fetchone()
+            copies = connection.execute(
+                """
+                SELECT COUNT(*) AS total
+                FROM trades
+                WHERE account_id = 'FOLLOWER-001'
+                  AND client_order_id = ?
+                """,
+                (copy_order_id,)
+            ).fetchone()["total"]
+
+        self.assertEqual(execution["status"], "COPIED")
+        self.assertEqual(execution["copied_trade_id"], follower_trade["trade_id"])
+        self.assertIsNone(execution["lease_token"])
+        self.assertIsNone(execution["lease_expires_at"])
+        self.assertEqual(copies, 1)
+
+    def test_closing_follower_copy_alone_keeps_source_open_and_closes_execution(self):
+        self.create_relationship("REL-FOLLOWER-ONLY-CLOSE")
+        source = self.open_trade("SOURCE-001", "SOURCE-ORDER-FOLLOWER-ONLY")
+        copied = replicate_open_trade(source["trade_id"])
+        self.assertEqual(copied["successful_copies"], 1)
+        copied_trade_id = copied["copies"][0]["copied_trade_id"]
+
+        result = close_trade_with_copies(copied_trade_id, 4010)
+        self.assertEqual(result["status"], "CLOSED")
+        self.assertEqual(result["close_scope"], "FOLLOWER_ONLY")
+        self.assertEqual(result["closed_copies"], 0)
+
+        with database.get_connection() as connection:
+            source_status = connection.execute(
+                "SELECT status FROM trades WHERE trade_id = ?",
+                (source["trade_id"],)
+            ).fetchone()["status"]
+            follower_status = connection.execute(
+                "SELECT status FROM trades WHERE trade_id = ?",
+                (copied_trade_id,)
+            ).fetchone()["status"]
+            execution_status = connection.execute(
+                """
+                SELECT status
+                FROM copy_executions
+                WHERE source_trade_id = ?
+                """,
+                (source["trade_id"],)
+            ).fetchone()["status"]
+
+        self.assertEqual(source_status, "OPEN")
+        self.assertEqual(follower_status, "CLOSED")
+        self.assertEqual(execution_status, "CLOSED")
+
     def test_follower_risk_is_checked_independently(self):
         self.create_relationship()
         self.open_trade("FOLLOWER-001", "FOLLOWER-ORDER-001")
