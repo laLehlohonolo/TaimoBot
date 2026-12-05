@@ -24,3 +24,15 @@ export function createOrderAttempt(accountId, order, previousAttempt, createClie
     clientOrderId: createClientOrderId()
   };
 }
+
+export function tryAcquireOrderSubmission(lock) {
+  if (!lock || lock.current) return false;
+  lock.current = true;
+  return true;
+}
+
+export function releaseOrderSubmission(lock) {
+  if (!lock) return false;
+  lock.current = false;
+  return true;
+}
