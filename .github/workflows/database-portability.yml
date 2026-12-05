@@ -1,0 +1,26 @@
+name: TaimoBot database portability foundation
+
+on:
+  push:
+    branches: [database-portability-foundation]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  sqlite-persistence-contract:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install backend dependencies
+        run: pip install -r requirements.txt
+      - name: Run SQLite persistence contract tests
+        run: python -m unittest tests.test_persistence_contract -v
