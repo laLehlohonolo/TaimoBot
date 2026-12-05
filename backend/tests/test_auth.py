@@ -276,19 +276,23 @@ class AuthenticationPrimitiveTests(unittest.TestCase):
             headers=owner_headers,
         )
         self.assertEqual(account.status_code, 200)
-        opened = self.client.post(
-            "/trades",
-            json={
-                "account_id": "ISOLATED-OWNER",
-                "client_order_id": "ISOLATION-OWNER-ORDER",
-                "symbol": "XAUUSD",
-                "side": "BUY",
-                "entry_price": 4000,
-                "stop_loss": 3990,
-                "risk_percent": 0.5,
-            },
-            headers=owner_headers,
-        )
+        # This ownership test is about access control, not the scheduled
+        # SAST maintenance window. Keep the production trading block intact
+        # while making the test independent of the CI runner's wall clock.
+        with patch("app.safety.is_maintenance_window", return_value=False):
+            opened = self.client.post(
+                "/trades",
+                json={
+                    "account_id": "ISOLATED-OWNER",
+                    "client_order_id": "ISOLATION-OWNER-ORDER",
+                    "symbol": "XAUUSD",
+                    "side": "BUY",
+                    "entry_price": 4000,
+                    "stop_loss": 3990,
+                    "risk_percent": 0.5,
+                },
+                headers=owner_headers,
+            )
         self.assertEqual(opened.status_code, 200)
         trade_id = opened.json()["trade_id"]
 
