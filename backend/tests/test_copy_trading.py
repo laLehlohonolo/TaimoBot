@@ -1892,6 +1892,60 @@ class CopyTradingDatabaseTests(unittest.TestCase):
         self.assertEqual(copy_counts, {"FOLLOWER-002": 1})
 
 
+    def test_source_close_closes_existing_copy_after_relationship_stops(self):
+        # Stopping a relationship blocks future replication, but it must not
+        # orphan a follower position that was already copied successfully.
+        relationship_id = self.create_relationship(
+            "REL-STOPPED-EXISTING-COPY-CLOSE"
+        )
+        source = self.open_trade(
+            "SOURCE-001", "SOURCE-ORDER-STOPPED-EXISTING-COPY-CLOSE"
+        )
+
+        copied = replicate_open_trade(source["trade_id"])
+        self.assertEqual(copied["successful_copies"], 1)
+        follower_trade_id = copied["copies"][0]["copied_trade_id"]
+
+        stopped = update_copy_relationship_status(relationship_id, "STOPPED")
+        self.assertEqual(stopped["status"], "STOPPED")
+
+        closed = close_trade_with_copies(source["trade_id"], 4010)
+        self.assertEqual(closed["status"], "CLOSED")
+
+        with database.get_connection() as connection:
+            follower = connection.execute(
+                """
+                SELECT account_id, status, copied_from_trade_id
+                FROM trades WHERE trade_id = ?
+                """,
+                (follower_trade_id,)
+            ).fetchone()
+            execution = connection.execute(
+                """
+                SELECT status, copied_trade_id, lease_token, lease_expires_at
+                FROM copy_executions
+                WHERE relationship_id = ? AND source_trade_id = ?
+                """,
+                (relationship_id, source["trade_id"])
+            ).fetchone()
+            relationship = connection.execute(
+                """
+                SELECT status FROM copy_relationships
+                WHERE relationship_id = ?
+                """,
+                (relationship_id,)
+            ).fetchone()
+
+        self.assertEqual(follower["account_id"], "FOLLOWER-001")
+        self.assertEqual(follower["status"], "CLOSED")
+        self.assertEqual(follower["copied_from_trade_id"], source["trade_id"])
+        self.assertEqual(execution["status"], "CLOSED")
+        self.assertEqual(execution["copied_trade_id"], follower_trade_id)
+        self.assertIsNone(execution["lease_token"])
+        self.assertIsNone(execution["lease_expires_at"])
+        self.assertEqual(relationship["status"], "STOPPED")
+
+
 if __name__ == "__main__":
     unittest.main()
  
