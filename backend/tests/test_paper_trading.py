@@ -1096,18 +1096,79 @@ class PaperTradingTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as executor:
             statuses = list(executor.map(lambda _: submit_duplicate(), range(2)))
 
-        self.assertEqual(statuses.count(200), 1)
-        self.assertEqual(statuses.count(400), 1)
+        self.assertEqual(statuses.count(200), 2)
 
         with database.get_connection() as connection:
-            count = connection.execute(
+            trades = connection.execute(
                 """
-                SELECT COUNT(*) AS total
+                SELECT trade_id
                 FROM trades
                 WHERE client_order_id = 'API-CONCURRENT-DUPLICATE'
                 """
+            ).fetchall()
+            event_count = connection.execute(
+                """
+                SELECT COUNT(*) AS total
+                FROM execution_events
+                WHERE client_order_id = 'API-CONCURRENT-DUPLICATE'
+                """
             ).fetchone()["total"]
-        self.assertEqual(count, 1)
+        self.assertEqual(len(trades), 1)
+        self.assertEqual(event_count, 3)
+
+    def test_authenticated_api_retry_replays_original_trade_result(self):
+        payload = {
+            "account_id": "TEST-001",
+            "client_order_id": "API-IDEMPOTENT-RETRY",
+            "symbol": "XAUUSD",
+            "side": "BUY",
+            "entry_price": 4000,
+            "stop_loss": 3990,
+        }
+        first = self.client.post("/trades", json=payload)
+        retry = self.client.post("/trades", json=payload)
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(first.json()["trade_id"], retry.json()["trade_id"])
+        self.assertTrue(retry.json()["idempotent_replay"])
+        self.assertEqual(retry.json()["copy_summary"]["status"], "not_replayed")
+
+        with database.get_connection() as connection:
+            trade_count = connection.execute(
+                "SELECT COUNT(*) AS total FROM trades WHERE client_order_id = ?",
+                ("API-IDEMPOTENT-RETRY",)
+            ).fetchone()["total"]
+            event_count = connection.execute(
+                "SELECT COUNT(*) AS total FROM execution_events WHERE client_order_id = ?",
+                ("API-IDEMPOTENT-RETRY",)
+            ).fetchone()["total"]
+        self.assertEqual(trade_count, 1)
+        self.assertEqual(event_count, 3)
+
+    def test_authenticated_api_rejects_reused_order_key_with_changed_payload(self):
+        payload = {
+            "account_id": "TEST-001",
+            "client_order_id": "API-IDEMPOTENCY-CONFLICT",
+            "symbol": "XAUUSD",
+            "side": "BUY",
+            "entry_price": 4000,
+            "stop_loss": 3990,
+        }
+        first = self.client.post("/trades", json=payload)
+        changed = {**payload, "entry_price": 4001}
+        conflict = self.client.post("/trades", json=changed)
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(conflict.status_code, 409)
+        self.assertIn("different order", conflict.json()["detail"])
+
+        with database.get_connection() as connection:
+            trade_count = connection.execute(
+                "SELECT COUNT(*) AS total FROM trades WHERE client_order_id = ?",
+                ("API-IDEMPOTENCY-CONFLICT",)
+            ).fetchone()["total"]
+        self.assertEqual(trade_count, 1)
 
     def test_concurrent_authenticated_api_orders_cannot_exceed_one_percent_risk(self):
         start = Barrier(3)
