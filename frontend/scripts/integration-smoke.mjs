@@ -126,7 +126,7 @@ const sequentialOrderChecks = [
     const opened = await request("/trades", {
       method: "POST",
       token,
-      body: { account_id: accountId, client_order_id: firstOrderId, symbol: "XAUUSD", side: "BUY", entry_price: 2000, stop_loss: 1990, risk_percent: 0.5 }
+      body: { account_id: accountId, client_order_id: firstOrderId, symbol: "XAUUSD", side: "BUY", entry_price: 2000, stop_loss: 1990 }
     });
     assert(opened.response.status === 200 && opened.payload.trade_id, "First paper order failed: " + JSON.stringify(opened.payload));
     firstTrade = opened.payload;
@@ -135,7 +135,7 @@ const sequentialOrderChecks = [
     const duplicate = await request("/trades", {
       method: "POST",
       token,
-      body: { account_id: accountId, client_order_id: firstOrderId, symbol: "XAUUSD", side: "BUY", entry_price: 2000, stop_loss: 1990, risk_percent: 0.5 }
+      body: { account_id: accountId, client_order_id: firstOrderId, symbol: "XAUUSD", side: "BUY", entry_price: 2000, stop_loss: 1990 }
     });
     assert(duplicate.response.status === 400, "Duplicate client order ID was not rejected.");
   }],
@@ -143,7 +143,7 @@ const sequentialOrderChecks = [
     const invalid = await request("/trades", {
       method: "POST",
       token,
-      body: { account_id: accountId, client_order_id: "INT-BAD-" + unique, symbol: "XAUUSD", side: "BUY", entry_price: 2000, stop_loss: 2005, risk_percent: 0.5 }
+      body: { account_id: accountId, client_order_id: "INT-BAD-" + unique, symbol: "XAUUSD", side: "BUY", entry_price: 2000, stop_loss: 2005 }
     });
     assert(invalid.response.status === 400, "Invalid BUY stop loss was not rejected.");
   }],
@@ -155,7 +155,7 @@ const sequentialOrderChecks = [
     const opened = await request("/trades", {
       method: "POST",
       token,
-      body: { account_id: accountId, client_order_id: secondOrderId, symbol: "XAUUSD", side: "BUY", entry_price: 2000, stop_loss: 1990, risk_percent: 0.5 }
+      body: { account_id: accountId, client_order_id: secondOrderId, symbol: "XAUUSD", side: "BUY", entry_price: 2000, stop_loss: 1990 }
     });
     assert(opened.response.status === 200 && opened.payload.trade_id, "Second position within the 1% cap was rejected.");
     secondTrade = opened.payload;
@@ -164,7 +164,7 @@ const sequentialOrderChecks = [
     const excess = await request("/trades", {
       method: "POST",
       token,
-      body: { account_id: accountId, client_order_id: "INT-OVER-" + unique, symbol: "XAUUSD", side: "BUY", entry_price: 2000, stop_loss: 1990, risk_percent: 0.5 }
+      body: { account_id: accountId, client_order_id: "INT-OVER-" + unique, symbol: "XAUUSD", side: "BUY", entry_price: 2000, stop_loss: 1990 }
     });
     assert(excess.response.status === 400, "Order exceeding the combined 1% risk cap was not rejected.");
   }],
@@ -244,7 +244,7 @@ const sequentialCopyChecks = [
     const sourceOnly = await request("/trades", {
       method: "POST",
       token,
-      body: { account_id: accountId, client_order_id: "COPY-PAUSED-" + unique, symbol: "XAUUSD", side: "BUY", entry_price: 4000, stop_loss: 3990, risk_percent: 0.5 }
+      body: { account_id: accountId, client_order_id: "COPY-PAUSED-" + unique, symbol: "XAUUSD", side: "BUY", entry_price: 4000, stop_loss: 3990 }
     });
     assert(sourceOnly.response.status === 200, "Source trade failed while follower was paused.");
     assert(sourceOnly.payload.copy_summary && sourceOnly.payload.copy_summary.eligible_followers === 0, "Paused follower was incorrectly eligible for a copy.");
@@ -261,7 +261,7 @@ const sequentialCopyChecks = [
     const source = await request("/trades", {
       method: "POST",
       token,
-      body: { account_id: accountId, client_order_id: "COPY-ACTIVE-" + unique, symbol: "XAUUSD", side: "BUY", entry_price: 4000, stop_loss: 3990, risk_percent: 0.5 }
+      body: { account_id: accountId, client_order_id: "COPY-ACTIVE-" + unique, symbol: "XAUUSD", side: "BUY", entry_price: 4000, stop_loss: 3990 }
     });
     assert(source.response.status === 200 && source.payload.copy_summary && source.payload.copy_summary.successful_copies === 1, "Active follower did not receive exactly one copy.");
     copiedSourceTrade = source.payload;

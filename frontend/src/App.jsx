@@ -566,8 +566,7 @@ export default function App() {
           side: orderSide,
           entry_price: Number(entryPrice),
           stop_loss: Number(stopLoss),
-          take_profit: takeProfit.trim() ? Number(takeProfit) : null,
-          risk_percent: matchingPreview?.assignedRisk ?? 1.0
+          take_profit: takeProfit.trim() ? Number(takeProfit) : null
         })
       }, session.access_token);
       if (selectedAccountRef.current === accountId) {

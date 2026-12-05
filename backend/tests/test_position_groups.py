@@ -80,7 +80,6 @@ class PositionGroupTests(unittest.TestCase):
                 "side": side,
                 "entry_price": entry,
                 "stop_loss": stop,
-                "risk_percent": 0.5,
                 "position_group_id": group_id
             }
         )
@@ -224,7 +223,6 @@ class PositionGroupTests(unittest.TestCase):
                 "side": "BUY",
                 "entry_price": 4000,
                 "stop_loss": 3990,
-                "risk_percent": 0.5,
                 "position_group_id": group_id
             }
         )

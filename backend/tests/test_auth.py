@@ -253,7 +253,6 @@ class AuthenticationPrimitiveTests(unittest.TestCase):
                 "client_order_id": "STRANGER-ORDER",
                 "symbol": "XAUUSD", "side": "BUY",
                 "entry_price": 4000, "stop_loss": 3990,
-                "risk_percent": 0.5
             },
             headers=stranger_headers
         )
@@ -288,7 +287,6 @@ class AuthenticationPrimitiveTests(unittest.TestCase):
                 "side": "BUY",
                 "entry_price": 4000,
                 "stop_loss": 3990,
-                "risk_percent": 0.5,
             },
             headers=owner_headers,
         )

@@ -71,7 +71,6 @@ class CopyTradeReplicationTests(unittest.TestCase):
                 "side": "BUY",
                 "entry_price": 1.1,
                 "stop_loss": 1.09,
-                "risk_percent": 0.5
             }
         )
         self.assertEqual(response.status_code, 200)
