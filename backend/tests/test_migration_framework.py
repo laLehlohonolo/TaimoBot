@@ -4,6 +4,7 @@ from pathlib import Path
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from mako.template import Template
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -25,6 +26,21 @@ class MigrationFrameworkTests(unittest.TestCase):
         # represented as SQLAlchemy metadata yet. A partial baseline would
         # make autogeneration unsafe, so no revision is allowed at this stage.
         self.assertEqual(scripts.get_heads(), [])
+
+    def test_migration_revision_template_renders_valid_python(self):
+        template = Template(
+            filename=str(BACKEND_DIR / "migrations" / "script.py.mako")
+        )
+        rendered = template.render(
+            message="test migration",
+            up_revision="test_revision",
+            down_revision=None,
+            branch_labels=None,
+            depends_on=None,
+            upgrades="pass",
+            downgrades="pass",
+        )
+        compile(rendered, "generated_migration.py", "exec")
 
     def test_migration_environment_does_not_run_from_application_startup(self):
         env_source = (
