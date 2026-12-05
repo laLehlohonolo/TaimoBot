@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 from . import database
 
 SAST = ZoneInfo("Africa/Johannesburg")
-BACKUP_DIR = Path(__file__).resolve().parents[1] / "backups"
+BACKUP_DIR = Path(os.getenv("TAIMOBOT_BACKUP_DIR", str(Path(__file__).resolve().parents[1] / "backups")))
 _RESTORE_GUARD_FDS: dict[str, int] = {}
 
 
