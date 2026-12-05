@@ -1571,8 +1571,12 @@ class CopyTradingDatabaseTests(unittest.TestCase):
         relationship_id = self.create_relationship(
             "REL-FAILED-DOES-NOT-ADOPT-ORPHAN"
         )
-        self.open_trade("FOLLOWER-001", "FOLLOWER-ORPHAN-RISK-ORDER-1")
-        self.open_trade("FOLLOWER-001", "FOLLOWER-ORPHAN-RISK-ORDER-2")
+        risk_position_one = self.open_trade(
+            "FOLLOWER-001", "FOLLOWER-ORPHAN-RISK-ORDER-1"
+        )
+        risk_position_two = self.open_trade(
+            "FOLLOWER-001", "FOLLOWER-ORPHAN-RISK-ORDER-2"
+        )
         source = self.open_trade(
             "SOURCE-001", "SOURCE-ORDER-FAILED-ORPHAN-ADOPTION"
         )
@@ -1581,6 +1585,12 @@ class CopyTradingDatabaseTests(unittest.TestCase):
         self.assertEqual(rejected["failed_copies"], 1)
         self.assertEqual(rejected["copies"][0]["status"], "FAILED")
         copy_order_id = f"COPY-{relationship_id}-{source['trade_id']}"
+
+        # Release the follower's existing risk budget through normal close
+        # operations. The orphan position is therefore valid under the same
+        # 1% guard used by production paper execution.
+        close_trade_with_copies(risk_position_one["trade_id"], 4000)
+        close_trade_with_copies(risk_position_two["trade_id"], 4000)
 
         # Simulate a later, independently created follower position using the
         # deterministic copy order ID after the original copy has failed.
