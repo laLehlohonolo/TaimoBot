@@ -36,6 +36,7 @@ from .execution import (
     create_position_group,
     get_position_group,
     open_paper_trade,
+    IdempotencyConflictError,
     validate_symbol,
     DEFAULT_SYMBOL,
     create_copy_relationship,
@@ -1005,9 +1006,16 @@ def create_trade(request: TradeRequest, user=Depends(current_user)):
             position_group_id=request.position_group_id
         )
 
-        # Copy attempts are isolated per follower and never undo the source trade.
-        copy_summary = replicate_open_trade(trade["trade_id"])
+        # A retry returns the committed order result without replaying
+        # downstream copy side effects.
+        if trade.get("idempotent_replay"):
+            copy_summary = {"status": "not_replayed", "reason": "order_already_processed"}
+        else:
+            # Copy attempts are isolated per follower and never undo the source trade.
+            copy_summary = replicate_open_trade(trade["trade_id"])
         return {**trade, "copy_summary": copy_summary}
+    except IdempotencyConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error))
     except ValueError as error:
         raise HTTPException(
             status_code=400,

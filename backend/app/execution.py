@@ -1,3 +1,4 @@
+import json
 import re
 import uuid
 from contextlib import contextmanager
@@ -13,6 +14,10 @@ from .event_ledger import append_execution_event
 
 
 DEFAULT_SYMBOL = "XAUUSD"
+
+
+class IdempotencyConflictError(ValueError):
+    """A client order key was reused for a different paper order."""
 
 
 @contextmanager
@@ -328,10 +333,6 @@ def open_paper_trade(
         raise ValueError("Copy execution lease token requires a copy source and relationship.")
 
     with transaction() as connection:
-        # Check safety after acquiring the write lock so the maintenance or
-        # emergency-stop state is revalidated at the order's commit boundary.
-        require_trading_enabled()
-
         if copy_source_trade_id is not None:
             source_copy = connection.execute(
                 """
@@ -364,7 +365,7 @@ def open_paper_trade(
 
         duplicate = connection.execute(
             """
-            SELECT trade_id
+            SELECT *
             FROM trades
             WHERE client_order_id = ?
             """,
@@ -372,9 +373,88 @@ def open_paper_trade(
         ).fetchone()
 
         if duplicate:
-            raise ValueError(
-                "Duplicate order ID. Trade not opened."
+            same_order = (
+                duplicate["account_id"] == account_id
+                and duplicate["symbol"] == symbol
+                and duplicate["side"] == side
+                and float(duplicate["entry_price"]) == entry
+                and float(duplicate["stop_loss"]) == stop
+                and (
+                    (duplicate["take_profit"] is None and target is None)
+                    or (
+                        duplicate["take_profit"] is not None
+                        and target is not None
+                        and float(duplicate["take_profit"]) == target
+                    )
+                )
+                and duplicate["position_group_id"] == position_group_id
+                and duplicate["copied_from_trade_id"] == copy_source_trade_id
             )
+            if not same_order:
+                raise IdempotencyConflictError(
+                    "Client order ID has already been used for a different order."
+                )
+
+            risk_event = connection.execute(
+                """
+                SELECT payload_json
+                FROM execution_events
+                WHERE trade_id = ?
+                  AND event_type = 'RISK_APPROVED'
+                ORDER BY sequence
+                LIMIT 1
+                """,
+                (duplicate["trade_id"],)
+            ).fetchone()
+            if risk_event is None:
+                raise IdempotencyConflictError(
+                    "This order already exists, but its original result "
+                    "cannot be safely replayed."
+                )
+
+            risk_evidence = json.loads(risk_event["payload_json"])
+            account_evidence = connection.execute(
+                """
+                SELECT starting_balance
+                FROM paper_accounts
+                WHERE account_id = ?
+                """,
+                (account_id,)
+            ).fetchone()
+            maximum_risk_percent = risk_evidence["maximum_risk_percent"]
+            total_open_risk = risk_evidence["open_risk_after"]
+            maximum_risk_amount = (
+                float(account_evidence["starting_balance"])
+                * maximum_risk_percent / 100
+            )
+            return {
+                "trade_id": duplicate["trade_id"],
+                "account_id": account_id,
+                "client_order_id": client_order_id,
+                "symbol": symbol,
+                "side": side,
+                "quantity": float(duplicate["quantity"]),
+                "entry_price": entry,
+                "stop_loss": stop,
+                "take_profit": target,
+                "position_group_id": position_group_id,
+                "risk_profile": risk_evidence["risk_profile"],
+                "risk_percent": risk_evidence["risk_percent"],
+                "risk_amount": float(duplicate["risk_amount"]),
+                "current_open_risk": risk_evidence["open_risk_before"],
+                "total_open_risk": total_open_risk,
+                "remaining_risk": risk_evidence.get(
+                    "remaining_risk",
+                    max(0.0, maximum_risk_amount - total_open_risk)
+                ),
+                "maximum_risk_percent": maximum_risk_percent,
+                "status": duplicate["status"],
+                "mode": "paper_trading",
+                "idempotent_replay": True,
+            }
+
+        # Revalidate the safety state at the commit boundary for new orders.
+        require_trading_enabled()
 
         account = connection.execute(
             """
@@ -513,6 +593,7 @@ def open_paper_trade(
                 "open_risk_before": risk["current_open_risk"],
                 "open_risk_after": risk["projected_total_open_risk"],
                 "maximum_risk_percent": risk["maximum_risk_percent"],
+                "remaining_risk": risk["remaining_risk_after_trade"],
                 "quantity": risk["position_size"],
             },
             trade_id=trade_id,
