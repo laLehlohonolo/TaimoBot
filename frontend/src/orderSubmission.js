@@ -8,15 +8,17 @@ export function createOrderAttempt(accountId, order, previousAttempt, createClie
     take_profit: order.take_profit == null ? null : Number(order.take_profit)
   });
 
-  if (
-    previousAttempt &&
-    previousAttempt.accountId === String(accountId) &&
-    previousAttempt.fingerprint === fingerprint &&
-    typeof previousAttempt.clientOrderId === "string" &&
-    previousAttempt.clientOrderId.length > 0
-  ) {
-    return previousAttempt;
-  }
+  const candidates = Array.isArray(previousAttempt)
+    ? previousAttempt
+    : previousAttempt ? [previousAttempt] : [];
+  const matchingAttempt = candidates.find(attempt =>
+    attempt &&
+    attempt.accountId === String(accountId) &&
+    attempt.fingerprint === fingerprint &&
+    typeof attempt.clientOrderId === "string" &&
+    attempt.clientOrderId.length > 0
+  );
+  if (matchingAttempt) return matchingAttempt;
 
   return {
     accountId: String(accountId),
