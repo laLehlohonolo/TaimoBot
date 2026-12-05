@@ -592,9 +592,11 @@ export default function App() {
           client_order_id: attempt.clientOrderId
         })
       }, session.access_token);
-      pendingOrderRef.current = null;
+      if (pendingOrderRef.current?.clientOrderId === attempt.clientOrderId) {
+        pendingOrderRef.current = null;
+      }
       if (typeof window !== "undefined") {
-        clearPendingOrderAttempt(window.sessionStorage);
+        clearPendingOrderAttempt(window.sessionStorage, attempt.clientOrderId);
       }
       if (selectedAccountRef.current === accountId) {
         setEntryPrice("");
