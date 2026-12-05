@@ -443,7 +443,10 @@ def open_paper_trade(
                 "risk_amount": float(duplicate["risk_amount"]),
                 "current_open_risk": risk_evidence["open_risk_before"],
                 "total_open_risk": total_open_risk,
-                "remaining_risk": max(0.0, maximum_risk_amount - total_open_risk),
+                "remaining_risk": risk_evidence.get(
+                    "remaining_risk",
+                    max(0.0, maximum_risk_amount - total_open_risk)
+                ),
                 "maximum_risk_percent": maximum_risk_percent,
                 "status": duplicate["status"],
                 "mode": "paper_trading",
@@ -590,6 +593,7 @@ def open_paper_trade(
                 "open_risk_before": risk["current_open_risk"],
                 "open_risk_after": risk["projected_total_open_risk"],
                 "maximum_risk_percent": risk["maximum_risk_percent"],
+                "remaining_risk": risk["remaining_risk_after_trade"],
                 "quantity": risk["position_size"],
             },
             trade_id=trade_id,
