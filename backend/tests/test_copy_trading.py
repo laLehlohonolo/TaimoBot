@@ -1567,6 +1567,73 @@ class CopyTradingDatabaseTests(unittest.TestCase):
         self.assertEqual(follower_copies, 0)
 
 
+    def test_failed_copy_does_not_adopt_later_orphan_follower_trade(self):
+        relationship_id = self.create_relationship(
+            "REL-FAILED-DOES-NOT-ADOPT-ORPHAN"
+        )
+        self.open_trade("FOLLOWER-001", "FOLLOWER-ORPHAN-RISK-ORDER-1")
+        self.open_trade("FOLLOWER-001", "FOLLOWER-ORPHAN-RISK-ORDER-2")
+        source = self.open_trade(
+            "SOURCE-001", "SOURCE-ORDER-FAILED-ORPHAN-ADOPTION"
+        )
+
+        rejected = replicate_open_trade(source["trade_id"])
+        self.assertEqual(rejected["failed_copies"], 1)
+        self.assertEqual(rejected["copies"][0]["status"], "FAILED")
+        copy_order_id = f"COPY-{relationship_id}-{source['trade_id']}"
+
+        # Simulate a later, independently created follower position using the
+        # deterministic copy order ID after the original copy has failed.
+        orphan = open_paper_trade(
+            account_id="FOLLOWER-001",
+            client_order_id=copy_order_id,
+            side="BUY",
+            entry_price=4000,
+            stop_loss=3990,
+            symbol="XAUUSD"
+        )
+
+        with database.get_connection() as connection:
+            before = dict(connection.execute(
+                """
+                SELECT status, copied_trade_id, failure_reason,
+                       lease_token, lease_expires_at
+                FROM copy_executions
+                WHERE relationship_id = ? AND source_trade_id = ?
+                """,
+                (relationship_id, source["trade_id"])
+            ).fetchone())
+
+        retried = replicate_open_trade(source["trade_id"])
+        self.assertEqual(retried["successful_copies"], 0)
+        self.assertEqual(retried["failed_copies"], 1)
+        self.assertEqual(retried["copies"][0]["status"], "FAILED")
+        self.assertTrue(retried["copies"][0]["duplicate_prevented"])
+
+        with database.get_connection() as connection:
+            after = dict(connection.execute(
+                """
+                SELECT status, copied_trade_id, failure_reason,
+                       lease_token, lease_expires_at
+                FROM copy_executions
+                WHERE relationship_id = ? AND source_trade_id = ?
+                """,
+                (relationship_id, source["trade_id"])
+            ).fetchone())
+            orphan_row = connection.execute(
+                """
+                SELECT account_id, status, copied_from_trade_id
+                FROM trades WHERE trade_id = ?
+                """,
+                (orphan["trade_id"],)
+            ).fetchone()
+
+        self.assertEqual(after, before)
+        self.assertEqual(orphan_row["account_id"], "FOLLOWER-001")
+        self.assertEqual(orphan_row["status"], "OPEN")
+        self.assertIsNone(orphan_row["copied_from_trade_id"])
+
+
 if __name__ == "__main__":
     unittest.main()
  
