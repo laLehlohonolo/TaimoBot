@@ -26,11 +26,13 @@ from .maintenance import (
 from .cors import configure_cors
 from .risk import (
     calculate_position_size,
+    get_risk_profile,
     RiskError,
     MAX_RISK_PERCENT
 )
 from .execution import (
     create_paper_account,
+    get_open_risk,
     create_position_group,
     get_position_group,
     open_paper_trade,
@@ -101,6 +103,12 @@ class RiskPreviewRequest(BaseModel):
     entry_price: float = Field(gt=0)
     stop_loss: float = Field(gt=0)
     risk_percent: float = Field(gt=0, le=1.0)
+    side: Literal["BUY", "SELL"]
+
+
+class AccountRiskPreviewRequest(BaseModel):
+    entry_price: float = Field(gt=0)
+    stop_loss: float = Field(gt=0)
     side: Literal["BUY", "SELL"]
 
 
@@ -620,6 +628,57 @@ def risk_preview(request: RiskPreviewRequest):
             status_code=422,
             detail=str(error)
         )
+
+
+@app.post("/accounts/{account_id}/risk/preview")
+def account_risk_preview(
+    account_id: str,
+    request: AccountRiskPreviewRequest,
+    user=Depends(current_user)
+):
+    """Preview a paper order using the authenticated account's authoritative risk state."""
+    require_account_access(account_id, user)
+
+    with get_connection() as connection:
+        account = connection.execute(
+            """
+            SELECT balance, starting_balance, risk_profile
+            FROM paper_accounts
+            WHERE account_id = ?
+            """,
+            (account_id,)
+        ).fetchone()
+
+        if account is None:
+            raise HTTPException(status_code=404, detail="Paper account not found.")
+
+        assigned_profile = get_risk_profile(account["starting_balance"])
+        if account["risk_profile"] != assigned_profile["profile"]:
+            raise HTTPException(
+                status_code=409,
+                detail="Account risk profile does not match its original funding. Account requires review."
+            )
+
+        current_open_risk = get_open_risk(connection, account_id)
+        try:
+            result = calculate_position_size(
+                account_balance=account["balance"],
+                entry_price=request.entry_price,
+                stop_loss=request.stop_loss,
+                risk_percent=assigned_profile["risk_percent"],
+                side=request.side,
+                current_open_risk=current_open_risk
+            )
+        except RiskError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+    return {
+        **result,
+        "account_id": account_id,
+        "risk_profile": assigned_profile["profile"],
+        "assigned_risk_percent": assigned_profile["risk_percent"],
+        "mode": "paper_trading"
+    }
 
 
 @app.get("/accounts/{account_id}/risk")

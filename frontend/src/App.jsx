@@ -521,24 +521,25 @@ export default function App() {
     setOrderPreview(null);
     setOrderBusy(true);
     try {
-      const funding = Number(account.starting_balance);
-      const assignedRisk = funding < 5000 ? 0.25 : funding < 25000 ? 0.5 : 1.0;
-      const result = await apiRequest("/risk/preview", {
-        method: "POST",
-        body: JSON.stringify({
-          account_balance: Number(account.current_balance),
-          entry_price: Number(entryPrice),
-          stop_loss: Number(stopLoss),
-          risk_percent: assignedRisk,
-          side: orderSide
-        })
-      });
+      const result = await apiRequest(
+        "/accounts/" + encodeURIComponent(accountId) + "/risk/preview",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            entry_price: Number(entryPrice),
+            stop_loss: Number(stopLoss),
+            side: orderSide
+          })
+        },
+        session.access_token
+      );
       if (selectedAccountRef.current !== accountId) return;
-      const projectedRisk = Number(risk.current_open_risk) + Number(result.risk_amount);
-      if (projectedRisk > Number(risk.maximum_risk_amount) + 1e-9) {
-        throw new Error("This position would exceed the remaining combined account risk budget. Reduce the position risk or close an existing position first.");
-      }
-      setOrderPreview({ ...result, account_id: accountId, assignedRisk, projectedRisk });
+      setOrderPreview({
+        ...result,
+        account_id: accountId,
+        assignedRisk: result.assigned_risk_percent,
+        projectedRisk: result.projected_total_open_risk
+      });
     } catch (err) {
       if (selectedAccountRef.current === accountId) {
         setError(err instanceof Error ? err.message : "Risk preview failed.");
