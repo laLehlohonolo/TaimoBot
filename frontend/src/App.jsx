@@ -598,7 +598,7 @@ export default function App() {
         pendingOrderRef.current = null;
       }
       if (typeof window !== "undefined") {
-        clearPendingOrderAttempt(window.sessionStorage, attempt.clientOrderId);
+        clearPendingOrderAttempt(window.sessionStorage, attempt.clientOrderId, accountId);
       }
       if (selectedAccountRef.current === accountId) {
         setEntryPrice("");
