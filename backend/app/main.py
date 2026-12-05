@@ -60,6 +60,7 @@ from .auth_routes import (
     require_admin,
 )
 from .strategy_knowledge import list_strategies, create_strategy, get_strategy
+from .session_calendars import validate_session_calendar_record
 from .profit_taking import evaluate_position_profit, evaluate_group_profit
 from .safety import (
     activate_emergency_stop,
@@ -185,6 +186,25 @@ class MaintenanceRestoreApproveRequest(BaseModel):
 
 class MaintenanceRestorePreflightRequest(BaseModel):
     plan_id: str = Field(min_length=32, max_length=32, pattern=r"^[a-f0-9]{32}$")
+
+
+class SessionCalendarRequest(BaseModel):
+    provider: str = Field(min_length=1, max_length=120)
+    symbol: str = Field(min_length=1, max_length=30)
+    timezone: str = Field(min_length=1, max_length=100)
+    weekly_sessions: list[dict]
+    holidays: list
+    maintenance_windows: list
+    effective_from: str
+    effective_to: str
+    source_url: str
+    retrieved_at: str
+
+
+class SessionCalendarDecisionRequest(BaseModel):
+    decision: Literal["VERIFY_SOURCE", "APPROVE_CALENDAR", "REJECT_CALENDAR"]
+    rationale: str = Field(min_length=10, max_length=2000)
+    evidence_url: str = Field(min_length=1, max_length=2048)
 
 
 class StrategyKnowledgeRequest(BaseModel):
@@ -1106,6 +1126,98 @@ def strategy_details(strategy_id: str, user=Depends(current_user)):
     if strategy is None:
         raise HTTPException(status_code=404, detail="Strategy not found.")
     return strategy
+
+
+def _session_calendar_response(row):
+    import json
+    result=json.loads(row["record_json"])
+    result.update({"calendar_id":row["calendar_id"],"version":row["version"],"status":row["status"],
+      "source_verified":bool(row["source_verified"]),"admin_reviewed":bool(row["admin_reviewed"]),
+      "submitted_by":row["submitted_by"],"reviewed_by":row["reviewed_by"],
+      "session_calendar_applied":False,"session_adjusted_coverage_available":False,
+      "backtest_eligible":False,"execution_eligible":False,"created_at":row["created_at"]})
+    return result
+
+
+@app.get("/admin/brain/session-calendars")
+def list_session_calendars(user=Depends(current_user)):
+    require_admin(user)
+    with get_connection() as connection:
+        rows=connection.execute("SELECT * FROM brain_session_calendars ORDER BY provider,symbol,version").fetchall()
+    return {"calendars":[_session_calendar_response(row) for row in rows]}
+
+
+@app.post("/admin/brain/session-calendars", status_code=201)
+def submit_session_calendar(request: SessionCalendarRequest, user=Depends(current_user)):
+    require_admin(user)
+    import json
+    from uuid import uuid4
+    raw=request.model_dump()
+    raw["submitted_by"]=user["email"]
+    try: record=validate_session_calendar_record(raw)
+    except ValueError as error: raise HTTPException(status_code=422,detail=str(error))
+    calendar_id="cal_"+uuid4().hex
+    with get_connection() as connection:
+        current=connection.execute("SELECT COALESCE(MAX(version),0) AS v FROM brain_session_calendars WHERE provider=? AND symbol=?",(record["provider"],record["symbol"])).fetchone()
+        version=int(current["v"])+1
+        record["version"]=version
+        connection.execute("""INSERT INTO brain_session_calendars
+          (calendar_id,provider,symbol,version,status,source_verified,admin_reviewed,submitted_by,record_json)
+          VALUES (?,?,?,?,'PENDING_SOURCE_VERIFICATION',0,0,?,?)""",
+          (calendar_id,record["provider"],record["symbol"],version,user["email"],json.dumps(record,sort_keys=True)))
+        connection.execute("""INSERT INTO brain_session_calendar_audit
+          (audit_id,calendar_id,event_type,actor_user_id,details_json) VALUES (?,?, 'SUBMITTED',?,?)""",
+          (uuid4().hex,calendar_id,user["user_id"],json.dumps({"version":version,"symbol":record["symbol"]})))
+        row=connection.execute("SELECT * FROM brain_session_calendars WHERE calendar_id=?",(calendar_id,)).fetchone()
+    return _session_calendar_response(row)
+
+
+@app.get("/admin/brain/session-calendars/{calendar_id}")
+def get_session_calendar(calendar_id: str, user=Depends(current_user)):
+    require_admin(user)
+    with get_connection() as connection:
+        row=connection.execute("SELECT * FROM brain_session_calendars WHERE calendar_id=?",(calendar_id,)).fetchone()
+        if row is None: raise HTTPException(status_code=404,detail="Session calendar not found.")
+        decisions=connection.execute("SELECT decision,actor_user_id,actor_email,rationale,evidence_url,created_at FROM brain_session_calendar_decisions WHERE calendar_id=? ORDER BY created_at,decision_id",(calendar_id,)).fetchall()
+    result=_session_calendar_response(row)
+    result["decisions"]=[dict(item) for item in decisions]
+    return result
+
+
+@app.post("/admin/brain/session-calendars/{calendar_id}/decisions", status_code=201)
+def decide_session_calendar(calendar_id: str, request: SessionCalendarDecisionRequest, user=Depends(current_user)):
+    require_admin(user)
+    import json
+    from uuid import uuid4
+    from urllib.parse import urlparse
+    parsed=urlparse(request.evidence_url)
+    if parsed.scheme!="https" or not parsed.netloc: raise HTTPException(status_code=422,detail="evidence_url must be an HTTPS URL.")
+    with get_connection() as connection:
+        row=connection.execute("SELECT * FROM brain_session_calendars WHERE calendar_id=?",(calendar_id,)).fetchone()
+        if row is None: raise HTTPException(status_code=404,detail="Session calendar not found.")
+        prior=connection.execute("SELECT decision,actor_user_id FROM brain_session_calendar_decisions WHERE calendar_id=?",(calendar_id,)).fetchall()
+        verified=any(x["decision"]=="VERIFY_SOURCE" for x in prior)
+        if request.decision=="VERIFY_SOURCE":
+            if verified or row["status"]!="PENDING_SOURCE_VERIFICATION": raise HTTPException(status_code=409,detail="Source verification is already recorded or unavailable.")
+        elif request.decision=="APPROVE_CALENDAR":
+            if not verified or not row["source_verified"]: raise HTTPException(status_code=409,detail="Source verification is required before approval.")
+            if row["submitted_by"].lower()==user["email"].lower(): raise HTTPException(status_code=409,detail="A different administrator must approve the submitted calendar.")
+            if any(x["decision"]=="APPROVE_CALENDAR" for x in prior): raise HTTPException(status_code=409,detail="Calendar has already been approved.")
+        elif row["status"]=="APPROVED": raise HTTPException(status_code=409,detail="Approved calendar history cannot be overwritten.")
+        connection.execute("""INSERT INTO brain_session_calendar_decisions
+          (decision_id,calendar_id,actor_user_id,actor_email,decision,rationale,evidence_url)
+          VALUES (?,?,?,?,?,?,?)""",(uuid4().hex,calendar_id,user["user_id"],user["email"],request.decision,request.rationale,request.evidence_url))
+        if request.decision=="VERIFY_SOURCE":
+            connection.execute("UPDATE brain_session_calendars SET source_verified=1 WHERE calendar_id=?",(calendar_id,)); event="SOURCE_VERIFIED"
+        elif request.decision=="APPROVE_CALENDAR":
+            connection.execute("UPDATE brain_session_calendars SET status='APPROVED',admin_reviewed=1,reviewed_by=? WHERE calendar_id=?",(user["email"],calendar_id)); event="APPROVED"
+        else:
+            connection.execute("UPDATE brain_session_calendars SET status='REJECTED' WHERE calendar_id=?",(calendar_id,)); event="REJECTED"
+        connection.execute("""INSERT INTO brain_session_calendar_audit
+          (audit_id,calendar_id,event_type,actor_user_id,details_json) VALUES (?,?,?,?,?)""",
+          (uuid4().hex,calendar_id,event,user["user_id"],json.dumps({"decision":request.decision,"rationale":request.rationale,"evidence_url":request.evidence_url})))
+        updated=connection.execute("SELECT * FROM brain_session_calendars WHERE calendar_id=?",(calendar_id,)).fetchone()
+    return _session_calendar_response(updated)
 
 
 @app.get("/healthz")
