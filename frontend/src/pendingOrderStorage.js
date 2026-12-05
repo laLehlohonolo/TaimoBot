@@ -128,13 +128,13 @@ export function savePendingOrderAttempt(storage, attempt, now = Date.now()) {
   }
 }
 
-export function clearPendingOrderAttempt(storage, expectedClientOrderId, accountId) {
+export function clearPendingOrderAttempt(storage, expectedClientOrderId, accountId, now = Date.now()) {
   if (!storage || typeof accountId !== "string" || !accountId) return false;
   try {
     const key = accountStorageKey(accountId);
     const raw = storage.getItem(key);
     if (!raw) return true;
-    const parsed = parseAttempts(raw, accountId, Date.now());
+    const parsed = parseAttempts(raw, accountId, now);
     if (!parsed.valid) {
       storage.removeItem(key);
       return false;
