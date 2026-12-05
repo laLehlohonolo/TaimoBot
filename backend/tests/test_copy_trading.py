@@ -1505,6 +1505,68 @@ class CopyTradingDatabaseTests(unittest.TestCase):
         self.assertEqual(follower_copies, 0)
 
 
+    def test_failed_copy_remains_terminal_after_relationship_pause_and_resume(self):
+        relationship_id = self.create_relationship(
+            "REL-FAILED-TERMINAL-AFTER-RESUME"
+        )
+        self.open_trade("FOLLOWER-001", "FOLLOWER-RESUME-RISK-ORDER-1")
+        self.open_trade("FOLLOWER-001", "FOLLOWER-RESUME-RISK-ORDER-2")
+        source = self.open_trade(
+            "SOURCE-001", "SOURCE-ORDER-FAILED-TERMINAL-AFTER-RESUME"
+        )
+
+        rejected = replicate_open_trade(source["trade_id"])
+        self.assertEqual(rejected["successful_copies"], 0)
+        self.assertEqual(rejected["failed_copies"], 1)
+        self.assertEqual(rejected["copies"][0]["status"], "FAILED")
+
+        with database.get_connection() as connection:
+            before = dict(connection.execute(
+                """
+                SELECT status, copied_trade_id, failure_reason,
+                       lease_token, lease_expires_at
+                FROM copy_executions
+                WHERE relationship_id = ? AND source_trade_id = ?
+                """,
+                (relationship_id, source["trade_id"])
+            ).fetchone())
+
+        paused = update_copy_relationship_status(relationship_id, "PAUSED")
+        self.assertEqual(paused["status"], "PAUSED")
+        resumed = update_copy_relationship_status(relationship_id, "ACTIVE")
+        self.assertEqual(resumed["status"], "ACTIVE")
+
+        retried = replicate_open_trade(source["trade_id"])
+        self.assertEqual(retried["eligible_followers"], 1)
+        self.assertEqual(retried["successful_copies"], 0)
+        self.assertEqual(retried["failed_copies"], 1)
+        self.assertEqual(retried["copies"][0]["status"], "FAILED")
+        self.assertTrue(retried["copies"][0]["duplicate_prevented"])
+
+        with database.get_connection() as connection:
+            after = dict(connection.execute(
+                """
+                SELECT status, copied_trade_id, failure_reason,
+                       lease_token, lease_expires_at
+                FROM copy_executions
+                WHERE relationship_id = ? AND source_trade_id = ?
+                """,
+                (relationship_id, source["trade_id"])
+            ).fetchone())
+            follower_copies = connection.execute(
+                """
+                SELECT COUNT(*) AS total
+                FROM trades
+                WHERE account_id = 'FOLLOWER-001'
+                  AND copied_from_trade_id = ?
+                """,
+                (source["trade_id"],)
+            ).fetchone()["total"]
+
+        self.assertEqual(after, before)
+        self.assertEqual(follower_copies, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
  
