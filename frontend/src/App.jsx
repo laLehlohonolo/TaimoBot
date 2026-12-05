@@ -3,7 +3,7 @@ import { mergeExecutionEventPages } from "./executionHistory.js";
 import { isSelectedAccount } from "./accountSelection.js";
 import { isOrderPreviewForAccount } from "./orderPreview.js";
 import { createOrderAttempt, releaseOrderSubmission, tryAcquireOrderSubmission } from "./orderSubmission.js";
-import { clearPendingOrderAttempt, loadPendingOrderAttempt, savePendingOrderAttempt } from "./pendingOrderStorage.js";
+import { clearPendingOrderAttempt, loadPendingOrderAttempts, savePendingOrderAttempt } from "./pendingOrderStorage.js";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
 
@@ -293,7 +293,7 @@ export default function App() {
       pendingOrderRef.current = null;
       return;
     }
-    pendingOrderRef.current = loadPendingOrderAttempt(window.sessionStorage, selectedId);
+    pendingOrderRef.current = loadPendingOrderAttempts(window.sessionStorage, selectedId);
   }, [selectedId]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -583,7 +583,11 @@ export default function App() {
         pendingOrderRef.current,
         () => "WEB-" + crypto.randomUUID()
       );
-      pendingOrderRef.current = attempt;
+      const pendingAttempts = Array.isArray(pendingOrderRef.current) ? pendingOrderRef.current : [];
+      pendingOrderRef.current = [
+        ...pendingAttempts.filter(item => item.fingerprint !== attempt.fingerprint),
+        attempt
+      ];
       if (typeof window !== "undefined") {
         savePendingOrderAttempt(window.sessionStorage, attempt);
       }
@@ -594,8 +598,10 @@ export default function App() {
           client_order_id: attempt.clientOrderId
         })
       }, session.access_token);
-      if (pendingOrderRef.current?.clientOrderId === attempt.clientOrderId) {
-        pendingOrderRef.current = null;
+      if (Array.isArray(pendingOrderRef.current)) {
+        pendingOrderRef.current = pendingOrderRef.current.filter(
+          item => item.clientOrderId !== attempt.clientOrderId
+        );
       }
       if (typeof window !== "undefined") {
         clearPendingOrderAttempt(window.sessionStorage, attempt.clientOrderId, accountId);
