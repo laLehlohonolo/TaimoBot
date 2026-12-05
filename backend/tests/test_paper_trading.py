@@ -451,6 +451,37 @@ class PaperTradingTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
 
+    def test_account_risk_preview_rejects_client_controlled_risk_fields(self):
+        base_payload = {
+            "entry_price": 4000,
+            "stop_loss": 3990,
+            "side": "BUY"
+        }
+        spoofed_payloads = (
+            {**base_payload, "account_balance": 999999},
+            {**base_payload, "risk_percent": 0.01},
+            {**base_payload, "account_balance": 999999, "risk_percent": 0.01},
+        )
+
+        for payload in spoofed_payloads:
+            with self.subTest(payload=payload):
+                response = self.client.post(
+                    "/accounts/TEST-001/risk/preview",
+                    json=payload
+                )
+                self.assertEqual(response.status_code, 422)
+
+        # Rejected preview attempts must not mutate account balance or exposure.
+        with database.get_connection() as connection:
+            account = connection.execute(
+                "SELECT balance FROM paper_accounts WHERE account_id = 'TEST-001'"
+            ).fetchone()
+            open_positions = connection.execute(
+                "SELECT COUNT(*) FROM trades WHERE account_id = 'TEST-001' AND status = 'OPEN'"
+            ).fetchone()[0]
+        self.assertEqual(account["balance"], 10000)
+        self.assertEqual(open_positions, 0)
+
     def test_account_risk_endpoint_reports_open_risk(self):
         self.open_trade("ORDER-API-001")
         self.open_trade("ORDER-API-002")
