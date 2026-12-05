@@ -1170,6 +1170,31 @@ class PaperTradingTests(unittest.TestCase):
             ).fetchone()["total"]
         self.assertEqual(trade_count, 1)
 
+    def test_authenticated_api_order_key_cannot_be_reused_across_accounts(self):
+        create_paper_account("TEST-OTHER", 10000, owner_user_id=self.user_id)
+        payload = {
+            "account_id": "TEST-001",
+            "client_order_id": "API-CROSS-ACCOUNT-KEY",
+            "symbol": "XAUUSD",
+            "side": "BUY",
+            "entry_price": 4000,
+            "stop_loss": 3990,
+        }
+        first = self.client.post("/trades", json=payload)
+        other_account_payload = {**payload, "account_id": "TEST-OTHER"}
+        conflict = self.client.post("/trades", json=other_account_payload)
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(conflict.status_code, 409)
+        self.assertNotIn(first.json()["trade_id"], conflict.text)
+
+        with database.get_connection() as connection:
+            rows = connection.execute(
+                "SELECT COUNT(*) AS total FROM trades WHERE client_order_id = ?",
+                ("API-CROSS-ACCOUNT-KEY",)
+            ).fetchone()["total"]
+        self.assertEqual(rows, 1)
+
     def test_concurrent_authenticated_api_orders_cannot_exceed_one_percent_risk(self):
         start = Barrier(3)
         authorization = self.client.headers["Authorization"]
