@@ -54,7 +54,7 @@ function writeAttempts(storage, accountId, attempts) {
   return true;
 }
 
-export function loadPendingOrderAttempts(storage, accountId, now = Date.now()) {
+function readPendingOrderAttempts(storage, accountId, now) {
   if (!storage || typeof accountId !== "string" || !accountId) return [];
   const key = accountStorageKey(accountId);
   try {
@@ -65,12 +65,11 @@ export function loadPendingOrderAttempts(storage, accountId, now = Date.now()) {
         storage.removeItem(key);
         return [];
       }
-      if (!Array.isArray(JSON.parse(current))) {
-        writeAttempts(storage, accountId, parsed.attempts);
-      } else if (parsed.attempts.length !== JSON.parse(current).length) {
+      const original = JSON.parse(current);
+      if (!Array.isArray(original) || parsed.attempts.length !== original.length) {
         writeAttempts(storage, accountId, parsed.attempts);
       }
-      return parsed.attempts.map(({ createdAt, ...attempt }) => attempt);
+      return parsed.attempts;
     }
 
     // Migrate a valid record from the previous global single-key format.
@@ -92,10 +91,15 @@ export function loadPendingOrderAttempts(storage, accountId, now = Date.now()) {
     }
     writeAttempts(storage, accountId, legacy.attempts);
     storage.removeItem(STORAGE_KEY);
-    return legacy.attempts.map(({ createdAt, ...attempt }) => attempt);
+    return legacy.attempts;
   } catch {
     return [];
   }
+}
+
+export function loadPendingOrderAttempts(storage, accountId, now = Date.now()) {
+  return readPendingOrderAttempts(storage, accountId, now)
+    .map(({ createdAt, ...attempt }) => attempt);
 }
 
 export function loadPendingOrderAttempt(storage, accountId, now = Date.now()) {
@@ -107,7 +111,7 @@ export function savePendingOrderAttempt(storage, attempt, now = Date.now()) {
       typeof attempt.fingerprint !== "string" ||
       typeof attempt.clientOrderId !== "string" || !attempt.clientOrderId) return false;
   try {
-    const existing = loadPendingOrderAttempts(storage, attempt.accountId, now);
+    const existing = readPendingOrderAttempts(storage, attempt.accountId, now);
     const next = existing.filter(item =>
       item.clientOrderId !== attempt.clientOrderId &&
       item.fingerprint !== attempt.fingerprint
