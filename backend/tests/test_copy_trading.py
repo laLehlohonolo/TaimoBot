@@ -1752,6 +1752,146 @@ class CopyTradingDatabaseTests(unittest.TestCase):
         self.assertEqual(after["FOLLOWER-002"]["status"], "COPIED")
 
 
+    def test_source_close_preserves_mixed_follower_copy_outcomes(self):
+        # The first follower is rejected by its risk ceiling; the second
+        # receives a valid copy. Closing the source must close only the
+        # committed copy and must not rewrite the terminal FAILED execution.
+        with database.get_connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO paper_accounts
+                    (account_id, starting_balance, balance, risk_profile)
+                VALUES ('FOLLOWER-002', 5000, 5000, 'STANDARD')
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO copy_relationships (
+                    relationship_id, source_account_id, follower_account_id
+                )
+                VALUES
+                    ('REL-MIXED-CLOSE-001', 'SOURCE-001', 'FOLLOWER-001'),
+                    ('REL-MIXED-CLOSE-002', 'SOURCE-001', 'FOLLOWER-002')
+                """
+            )
+
+        self.open_trade("FOLLOWER-001", "FOLLOWER-MIXED-CLOSE-RISK-1")
+        self.open_trade("FOLLOWER-001", "FOLLOWER-MIXED-CLOSE-RISK-2")
+        source = self.open_trade(
+            "SOURCE-001", "SOURCE-ORDER-MIXED-FOLLOWER-CLOSE"
+        )
+
+        copied = replicate_open_trade(source["trade_id"])
+        self.assertEqual(copied["successful_copies"], 1)
+        self.assertEqual(copied["failed_copies"], 1)
+        by_follower = {
+            item["follower_account_id"]: item for item in copied["copies"]
+        }
+        failed = by_follower["FOLLOWER-001"]
+        successful = by_follower["FOLLOWER-002"]
+        self.assertEqual(failed["status"], "FAILED")
+        self.assertEqual(successful["status"], "COPIED")
+        successful_trade_id = successful["copied_trade_id"]
+
+        with database.get_connection() as connection:
+            failed_before = dict(connection.execute(
+                """
+                SELECT status, copied_trade_id, failure_reason,
+                       lease_token, lease_expires_at
+                FROM copy_executions
+                WHERE relationship_id = 'REL-MIXED-CLOSE-001'
+                  AND source_trade_id = ?
+                """,
+                (source["trade_id"],)
+            ).fetchone())
+
+        self.assertEqual(failed_before["status"], "FAILED")
+        close_result = close_trade_with_copies(source["trade_id"], 4010)
+        self.assertEqual(close_result["status"], "CLOSED")
+
+        with database.get_connection() as connection:
+            executions = {
+                row["relationship_id"]: dict(row)
+                for row in connection.execute(
+                    """
+                    SELECT relationship_id, status, copied_trade_id,
+                           failure_reason, lease_token, lease_expires_at
+                    FROM copy_executions
+                    WHERE source_trade_id = ?
+                    ORDER BY relationship_id
+                    """,
+                    (source["trade_id"],)
+                ).fetchall()
+            }
+            trades = {
+                row["trade_id"]: dict(row)
+                for row in connection.execute(
+                    """
+                    SELECT trade_id, account_id, status, copied_from_trade_id
+                    FROM trades
+                    WHERE trade_id IN (?, ?)
+                    """,
+                    (source["trade_id"], successful_trade_id)
+                ).fetchall()
+            }
+
+        self.assertEqual(executions["REL-MIXED-CLOSE-001"]["status"], "FAILED")
+        self.assertEqual(
+            executions["REL-MIXED-CLOSE-001"]["copied_trade_id"],
+            failed_before["copied_trade_id"]
+        )
+        self.assertEqual(
+            executions["REL-MIXED-CLOSE-001"]["failure_reason"],
+            failed_before["failure_reason"]
+        )
+        self.assertIsNone(executions["REL-MIXED-CLOSE-001"]["lease_token"])
+        self.assertIsNone(executions["REL-MIXED-CLOSE-001"]["lease_expires_at"])
+        self.assertEqual(executions["REL-MIXED-CLOSE-002"]["status"], "CLOSED")
+        self.assertEqual(
+            executions["REL-MIXED-CLOSE-002"]["copied_trade_id"],
+            successful_trade_id
+        )
+        self.assertEqual(trades[source["trade_id"]]["status"], "CLOSED")
+        self.assertEqual(trades[successful_trade_id]["status"], "CLOSED")
+        self.assertEqual(
+            trades[successful_trade_id]["copied_from_trade_id"],
+            source["trade_id"]
+        )
+
+        with self.assertRaisesRegex(ValueError, "Only open source trades"):
+            replicate_open_trade(source["trade_id"])
+
+        with database.get_connection() as connection:
+            after_retry = {
+                row["relationship_id"]: dict(row)
+                for row in connection.execute(
+                    """
+                    SELECT relationship_id, status, copied_trade_id,
+                           failure_reason, lease_token, lease_expires_at
+                    FROM copy_executions
+                    WHERE source_trade_id = ?
+                    ORDER BY relationship_id
+                    """,
+                    (source["trade_id"],)
+                ).fetchall()
+            }
+            copy_counts = {
+                row["account_id"]: row["total"]
+                for row in connection.execute(
+                    """
+                    SELECT account_id, COUNT(*) AS total
+                    FROM trades
+                    WHERE copied_from_trade_id = ?
+                    GROUP BY account_id
+                    """,
+                    (source["trade_id"],)
+                ).fetchall()
+            }
+
+        self.assertEqual(after_retry, executions)
+        self.assertEqual(copy_counts, {"FOLLOWER-002": 1})
+
+
 if __name__ == "__main__":
     unittest.main()
  
