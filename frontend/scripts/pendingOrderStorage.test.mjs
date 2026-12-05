@@ -56,6 +56,22 @@ test("clears the pending key after a successful order response", () => {
   assert.equal(loadPendingOrderAttempt(storage, "TEST-001", 2000), null);
 });
 
+test("an older in-flight success cannot clear a newer retry key", () => {
+  const storage = createStorage();
+  savePendingOrderAttempt(storage, attempt, 1000);
+  const newerAttempt = { ...attempt, clientOrderId: "WEB-RETRY-TWO" };
+  savePendingOrderAttempt(storage, newerAttempt, 2000);
+  assert.equal(clearPendingOrderAttempt(storage, attempt.clientOrderId), false);
+  assert.deepEqual(loadPendingOrderAttempt(storage, "TEST-001", 3000), newerAttempt);
+});
+
+test("successful response clears only its own pending key", () => {
+  const storage = createStorage();
+  savePendingOrderAttempt(storage, attempt, 1000);
+  assert.equal(clearPendingOrderAttempt(storage, attempt.clientOrderId), true);
+  assert.equal(loadPendingOrderAttempt(storage, "TEST-001", 2000), null);
+});
+
 test("storage failures do not crash order submission", () => {
   const brokenStorage = {
     getItem() { throw new Error("blocked"); },
