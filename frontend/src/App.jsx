@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { mergeExecutionEventPages } from "./executionHistory.js";
 import { isSelectedAccount } from "./accountSelection.js";
 import { isOrderPreviewForAccount } from "./orderPreview.js";
-import { createOrderAttempt } from "./orderSubmission.js";
+import { createOrderAttempt, releaseOrderSubmission, tryAcquireOrderSubmission } from "./orderSubmission.js";
 import { clearPendingOrderAttempt, loadPendingOrderAttempt, savePendingOrderAttempt } from "./pendingOrderStorage.js";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
@@ -286,6 +286,7 @@ export default function App() {
   const selectedAccountRef = useRef(selectedId);
   useEffect(() => { selectedAccountRef.current = selectedId; }, [selectedId]);
   const pendingOrderRef = useRef(null);
+  const submittingOrderRef = useRef(false);
   useEffect(() => {
     if (!selectedId) return;
     if (typeof window === "undefined") {
@@ -563,28 +564,29 @@ export default function App() {
   async function submitPaperOrder(event) {
     event.preventDefault();
     if (!session?.access_token || !account || selectedAccountRef.current !== account.account_id) return;
+    if (!tryAcquireOrderSubmission(submittingOrderRef)) return;
     const accountId = account.account_id;
-    const orderPayload = {
-      account_id: accountId,
-      symbol: orderSymbol.trim().toUpperCase(),
-      side: orderSide,
-      entry_price: Number(entryPrice),
-      stop_loss: Number(stopLoss),
-      take_profit: takeProfit.trim() ? Number(takeProfit) : null
-    };
-    const attempt = createOrderAttempt(
-      accountId,
-      orderPayload,
-      pendingOrderRef.current,
-      () => "WEB-" + crypto.randomUUID()
-    );
-    pendingOrderRef.current = attempt;
-    if (typeof window !== "undefined") {
-      savePendingOrderAttempt(window.sessionStorage, attempt);
-    }
     setOrderBusy(true);
     setError("");
     try {
+      const orderPayload = {
+        account_id: accountId,
+        symbol: orderSymbol.trim().toUpperCase(),
+        side: orderSide,
+        entry_price: Number(entryPrice),
+        stop_loss: Number(stopLoss),
+        take_profit: takeProfit.trim() ? Number(takeProfit) : null
+      };
+      const attempt = createOrderAttempt(
+        accountId,
+        orderPayload,
+        pendingOrderRef.current,
+        () => "WEB-" + crypto.randomUUID()
+      );
+      pendingOrderRef.current = attempt;
+      if (typeof window !== "undefined") {
+        savePendingOrderAttempt(window.sessionStorage, attempt);
+      }
       await apiRequest("/trades", {
         method: "POST",
         body: JSON.stringify({
@@ -611,6 +613,7 @@ export default function App() {
         setError(err instanceof Error ? err.message : "Paper order was rejected.");
       }
     } finally {
+      releaseOrderSubmission(submittingOrderRef);
       if (selectedAccountRef.current === accountId) setOrderBusy(false);
     }
   }
