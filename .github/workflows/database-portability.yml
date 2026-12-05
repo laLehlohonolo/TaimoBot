@@ -22,5 +22,7 @@ jobs:
           python-version: "3.11"
       - name: Install backend dependencies
         run: pip install -r requirements.txt
-      - name: Run SQLite persistence contract tests
+      - name: Run SQLite and SQLAlchemy persistence contract tests
         run: python -m unittest discover -s tests -p 'test_persistence*.py' -v
+      - name: Run complete backend unittest suite
+        run: python -m unittest discover -s tests -v
