@@ -205,7 +205,7 @@ function ExecutionEventHistory({ events, error, hasMore, loadingMore, onLoadMore
       </div>
       <p className="muted execution-events-note">A chronological record of order acceptance, risk approval and position lifecycle events for this account.</p>
       {error && <p className="muted" role="status">Execution history is temporarily unavailable: {error}. Your account balance, risk and trades are still available.</p>}
-      <button className="secondary-button execution-events-refresh" type="button" onClick={onRefresh} disabled={refreshing}>{refreshing ? "Refreshing history…" : error ? "Try again" : "Refresh history"}</button>
+      <button className="secondary-button execution-events-refresh" type="button" onClick={onRefresh} disabled={refreshing || loadingMore}>{refreshing ? "Refreshing history…" : error ? "Try again" : "Refresh history"}</button>
       {events.length === 0 ? (
         <p className="muted">No execution events recorded yet. Events appear here when paper orders are accepted and positions change state.</p>
       ) : (
@@ -226,7 +226,7 @@ function ExecutionEventHistory({ events, error, hasMore, loadingMore, onLoadMore
           })}
         </div>
       )}
-      {hasMore && <button className="secondary-button execution-events-more" type="button" onClick={onLoadMore} disabled={loadingMore}>{loadingMore ? "Loading older events…" : "Load older events"}</button>}
+      {hasMore && <button className="secondary-button execution-events-more" type="button" onClick={onLoadMore} disabled={loadingMore || refreshing}>{loadingMore ? "Loading older events…" : "Load older events"}</button>}
       <p className="execution-events-footnote">Read-only evidence · account-scoped · paper trading only</p>
     </section>
   );
@@ -390,7 +390,7 @@ export default function App() {
   async function refreshExecutionEvents() {
     const token = session?.access_token;
     const accountId = selectedId;
-    if (!token || !accountId || executionEventsRefreshing) return;
+    if (!token || !accountId || executionEventsRefreshing || executionEventsLoadingMore) return;
     setExecutionEventsRefreshing(true);
     setExecutionEventsError("");
     try {
@@ -416,7 +416,7 @@ export default function App() {
     const token = session?.access_token;
     const accountId = selectedId;
     const cursor = executionEventsCursor;
-    if (!token || !accountId || !cursor || executionEventsLoadingMore) return;
+    if (!token || !accountId || !cursor || executionEventsLoadingMore || executionEventsRefreshing) return;
     setExecutionEventsLoadingMore(true);
     setExecutionEventsError("");
     try {
@@ -435,7 +435,6 @@ export default function App() {
       }
     } finally {
       if (selectedAccountRef.current === accountId) setExecutionEventsLoadingMore(false);
-      setExecutionEventsRefreshing(false);
     }
   }
 
