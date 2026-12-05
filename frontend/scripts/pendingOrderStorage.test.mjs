@@ -11,7 +11,8 @@ function createStorage() {
   return {
     getItem(key) { return values.has(key) ? values.get(key) : null; },
     setItem(key, value) { values.set(key, String(value)); },
-    removeItem(key) { values.delete(key); }
+    removeItem(key) { values.delete(key); },
+    values
   };
 }
 
@@ -20,56 +21,72 @@ const attempt = {
   fingerprint: '{"account_id":"TEST-001","symbol":"XAUUSD"}',
   clientOrderId: "WEB-RETRY-ONE"
 };
+const key = accountId => "taimobot.pending-paper-order.v1:" + encodeURIComponent(accountId);
 
-test("restores the same pending key after a simulated page reload", () => {
+test("restores the same account-scoped pending key after a simulated page reload", () => {
   const storage = createStorage();
   assert.equal(savePendingOrderAttempt(storage, attempt, 1000), true);
   assert.deepEqual(loadPendingOrderAttempt(storage, "TEST-001", 2000), attempt);
 });
 
-test("rejects and clears a pending key belonging to another account", () => {
+test("switching accounts preserves each account's pending retry key", () => {
   const storage = createStorage();
+  const other = { ...attempt, accountId: "TEST-002", clientOrderId: "WEB-RETRY-TWO" };
   savePendingOrderAttempt(storage, attempt, 1000);
-  assert.equal(loadPendingOrderAttempt(storage, "TEST-002", 2000), null);
-  assert.equal(loadPendingOrderAttempt(storage, "TEST-001", 2000), null);
+  savePendingOrderAttempt(storage, other, 1000);
+  assert.deepEqual(loadPendingOrderAttempt(storage, "TEST-002", 2000), other);
+  assert.deepEqual(loadPendingOrderAttempt(storage, "TEST-001", 2000), attempt);
 });
 
-test("rejects and clears malformed stored data", () => {
+test("rejects and clears only the expired or malformed record for the selected account", () => {
   const storage = createStorage();
-  storage.setItem("taimobot.pending-paper-order.v1", "{not-json");
+  storage.setItem(key("TEST-001"), "{not-json");
+  savePendingOrderAttempt(storage, { ...attempt, accountId: "TEST-002" }, 1000);
   assert.equal(loadPendingOrderAttempt(storage, "TEST-001", 2000), null);
-  assert.equal(storage.getItem("taimobot.pending-paper-order.v1"), null);
+  assert.equal(storage.getItem(key("TEST-001")), null);
+  assert.deepEqual(loadPendingOrderAttempt(storage, "TEST-002", 2000), {
+    ...attempt, accountId: "TEST-002"
+  });
 });
 
-test("rejects invalid schemas and expired attempts", () => {
+test("rejects expired account-scoped attempts", () => {
   const storage = createStorage();
-  storage.setItem("taimobot.pending-paper-order.v1", JSON.stringify({ ...attempt, createdAt: "yesterday" }));
-  assert.equal(loadPendingOrderAttempt(storage, "TEST-001", 2000), null);
   savePendingOrderAttempt(storage, attempt, 1000);
   assert.equal(loadPendingOrderAttempt(storage, "TEST-001", 1000 + 24 * 60 * 60 * 1000 + 1), null);
 });
 
-test("clears the pending key after a successful order response", () => {
+test("migrates a valid legacy pending key without losing its account identity", () => {
   const storage = createStorage();
-  savePendingOrderAttempt(storage, attempt, 1000);
-  assert.equal(clearPendingOrderAttempt(storage), true);
-  assert.equal(loadPendingOrderAttempt(storage, "TEST-001", 2000), null);
+  storage.setItem("taimobot.pending-paper-order.v1", JSON.stringify({ ...attempt, createdAt: 1000 }));
+  assert.deepEqual(loadPendingOrderAttempt(storage, "TEST-001", 2000), attempt);
+  assert.equal(storage.getItem("taimobot.pending-paper-order.v1"), null);
+  assert.deepEqual(loadPendingOrderAttempt(storage, "TEST-001", 2000), attempt);
 });
 
-test("an older in-flight success cannot clear a newer retry key", () => {
+test("legacy key for another account remains recoverable after switching back", () => {
   const storage = createStorage();
-  savePendingOrderAttempt(storage, attempt, 1000);
-  const newerAttempt = { ...attempt, clientOrderId: "WEB-RETRY-TWO" };
-  savePendingOrderAttempt(storage, newerAttempt, 2000);
-  assert.equal(clearPendingOrderAttempt(storage, attempt.clientOrderId), false);
-  assert.deepEqual(loadPendingOrderAttempt(storage, "TEST-001", 3000), newerAttempt);
+  storage.setItem("taimobot.pending-paper-order.v1", JSON.stringify({ ...attempt, createdAt: 1000 }));
+  assert.equal(loadPendingOrderAttempt(storage, "TEST-002", 2000), null);
+  assert.deepEqual(loadPendingOrderAttempt(storage, "TEST-001", 2000), attempt);
 });
 
-test("successful response clears only its own pending key", () => {
+test("clears only the successful account's pending key", () => {
+  const storage = createStorage();
+  const other = { ...attempt, accountId: "TEST-002", clientOrderId: "WEB-RETRY-TWO" };
+  savePendingOrderAttempt(storage, attempt, 1000);
+  savePendingOrderAttempt(storage, other, 1000);
+  assert.equal(clearPendingOrderAttempt(storage, attempt.clientOrderId, attempt.accountId), true);
+  assert.equal(loadPendingOrderAttempt(storage, "TEST-001", 2000), null);
+  assert.deepEqual(loadPendingOrderAttempt(storage, "TEST-002", 2000), other);
+});
+
+test("an older in-flight success cannot clear a newer retry key for the same account", () => {
   const storage = createStorage();
   savePendingOrderAttempt(storage, attempt, 1000);
-  assert.equal(clearPendingOrderAttempt(storage, attempt.clientOrderId), true);
-  assert.equal(loadPendingOrderAttempt(storage, "TEST-001", 2000), null);
+  const newer = { ...attempt, clientOrderId: "WEB-RETRY-TWO" };
+  savePendingOrderAttempt(storage, newer, 2000);
+  assert.equal(clearPendingOrderAttempt(storage, attempt.clientOrderId, attempt.accountId), false);
+  assert.deepEqual(loadPendingOrderAttempt(storage, "TEST-001", 3000), newer);
 });
 
 test("storage failures do not crash order submission", () => {
@@ -80,5 +97,5 @@ test("storage failures do not crash order submission", () => {
   };
   assert.equal(savePendingOrderAttempt(brokenStorage, attempt, 1000), false);
   assert.equal(loadPendingOrderAttempt(brokenStorage, "TEST-001", 2000), null);
-  assert.equal(clearPendingOrderAttempt(brokenStorage), false);
+  assert.equal(clearPendingOrderAttempt(brokenStorage, attempt.clientOrderId, attempt.accountId), false);
 });
