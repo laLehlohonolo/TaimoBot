@@ -994,6 +994,144 @@ class CopyTradingDatabaseTests(unittest.TestCase):
         self.assertEqual(balance, 10000)
 
 
+    def test_closed_source_recovery_rejects_idempotency_order_owned_by_another_account(self):
+        relationship_id = self.create_relationship("REL-WRONG-ACCOUNT-RECOVERY")
+        source = self.open_trade("SOURCE-001", "SOURCE-ORDER-WRONG-ACCOUNT")
+        expected_copy_order_id = f"COPY-{relationship_id}-{source['trade_id']}"
+
+        unrelated = self.open_trade("SOURCE-001", "UNRELATED-ORDER-WRONG-ACCOUNT")
+        with database.get_connection() as connection:
+            connection.execute(
+                "UPDATE trades SET client_order_id = ? WHERE trade_id = ?",
+                (expected_copy_order_id, unrelated["trade_id"])
+            )
+
+        close_trade_with_copies(source["trade_id"], 4010)
+        with database.get_connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO copy_executions (
+                    copy_execution_id, relationship_id, source_trade_id,
+                    status, lease_token, lease_expires_at
+                )
+                VALUES (
+                    'COPY-WRONG-ACCOUNT-RECOVERY', ?, ?, 'PENDING',
+                    'interrupted-worker-token', datetime('now', '-1 minute')
+                )
+                """,
+                (relationship_id, source["trade_id"])
+            )
+
+        with self.assertRaisesRegex(ValueError, "Only open source trades"):
+            replicate_open_trade(source["trade_id"])
+
+        with database.get_connection() as connection:
+            execution = connection.execute(
+                """
+                SELECT status, failure_reason, copied_trade_id,
+                       lease_token, lease_expires_at
+                FROM copy_executions
+                WHERE relationship_id = ? AND source_trade_id = ?
+                """,
+                (relationship_id, source["trade_id"])
+            ).fetchone()
+            unrelated_state = connection.execute(
+                """
+                SELECT account_id, status, copied_from_trade_id
+                FROM trades WHERE trade_id = ?
+                """,
+                (unrelated["trade_id"],)
+            ).fetchone()
+
+        self.assertEqual(execution["status"], "FAILED")
+        self.assertIn("ownership or source link mismatch", execution["failure_reason"])
+        self.assertIsNone(execution["copied_trade_id"])
+        self.assertIsNone(execution["lease_token"])
+        self.assertIsNone(execution["lease_expires_at"])
+        self.assertEqual(unrelated_state["account_id"], "SOURCE-001")
+        self.assertEqual(unrelated_state["status"], "OPEN")
+        self.assertIsNone(unrelated_state["copied_from_trade_id"])
+
+    def test_closed_source_recovery_rejects_follower_linked_to_a_different_source(self):
+        relationship_id = self.create_relationship("REL-WRONG-SOURCE-RECOVERY")
+        source = self.open_trade("SOURCE-001", "SOURCE-ORDER-WRONG-SOURCE")
+        other_source = self.open_trade("SOURCE-001", "OTHER-SOURCE-ORDER-WRONG-SOURCE")
+        expected_copy_order_id = f"COPY-{relationship_id}-{source['trade_id']}"
+
+        unrelated_follower = open_paper_trade(
+            account_id="FOLLOWER-001",
+            client_order_id="UNRELATED-FOLLOWER-ORDER-WRONG-SOURCE",
+            side="BUY",
+            entry_price=4000,
+            stop_loss=3990,
+            symbol="XAUUSD",
+        )
+        # Model a pre-existing follower position whose source link is
+        # inconsistent with the deterministic order ID being reconciled.
+        with database.get_connection() as connection:
+            connection.execute(
+                """
+                UPDATE trades
+                SET client_order_id = ?, copied_from_trade_id = ?
+                WHERE trade_id = ?
+                """,
+                (
+                    expected_copy_order_id,
+                    other_source["trade_id"],
+                    unrelated_follower["trade_id"],
+                )
+            )
+
+        close_trade_with_copies(source["trade_id"], 4010)
+        with database.get_connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO copy_executions (
+                    copy_execution_id, relationship_id, source_trade_id,
+                    status, lease_token, lease_expires_at
+                )
+                VALUES (
+                    'COPY-WRONG-SOURCE-RECOVERY', ?, ?, 'PENDING',
+                    'interrupted-worker-token', datetime('now', '-1 minute')
+                )
+                """,
+                (relationship_id, source["trade_id"])
+            )
+
+        with self.assertRaisesRegex(ValueError, "Only open source trades"):
+            replicate_open_trade(source["trade_id"])
+
+        with database.get_connection() as connection:
+            execution = connection.execute(
+                """
+                SELECT status, failure_reason, copied_trade_id,
+                       lease_token, lease_expires_at
+                FROM copy_executions
+                WHERE relationship_id = ? AND source_trade_id = ?
+                """,
+                (relationship_id, source["trade_id"])
+            ).fetchone()
+            follower_state = connection.execute(
+                """
+                SELECT account_id, status, copied_from_trade_id
+                FROM trades WHERE trade_id = ?
+                """,
+                (unrelated_follower["trade_id"],)
+            ).fetchone()
+
+        self.assertEqual(execution["status"], "FAILED")
+        self.assertIn("ownership or source link mismatch", execution["failure_reason"])
+        self.assertIsNone(execution["copied_trade_id"])
+        self.assertIsNone(execution["lease_token"])
+        self.assertIsNone(execution["lease_expires_at"])
+        self.assertEqual(follower_state["account_id"], "FOLLOWER-001")
+        self.assertEqual(follower_state["status"], "OPEN")
+        self.assertEqual(
+            follower_state["copied_from_trade_id"],
+            other_source["trade_id"]
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
  
