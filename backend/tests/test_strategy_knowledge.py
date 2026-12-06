@@ -153,6 +153,38 @@ class StrategyKnowledgeApiTests(unittest.TestCase):
             ).fetchone()["total"]
         self.assertEqual(before, after)
 
+    def test_builtin_seed_records_and_content_survive_reinitialization(self):
+        columns = (
+            "strategy_id, name, category, description, entry_logic, "
+            "exit_logic, risk_notes, provenance, evidence_status"
+        )
+        query = (
+            f"SELECT {columns} FROM strategy_knowledge "
+            "WHERE owner_user_id IS NULL AND provenance = 'BUILTIN_REFERENCE' "
+            "ORDER BY strategy_id"
+        )
+        with database.get_connection() as connection:
+            before = [tuple(row) for row in connection.execute(query).fetchall()]
+
+        self.assertEqual(len(before), 12)
+        self.assertEqual(
+            {row[0] for row in before},
+            {
+                "builtin-scalping", "builtin-day-trading", "builtin-swing-trading",
+                "builtin-trend-following", "builtin-breakout", "builtin-mean-reversion",
+                "builtin-price-action", "builtin-support-resistance", "builtin-momentum",
+                "builtin-multi-timeframe", "builtin-volatility", "builtin-session",
+            },
+        )
+        self.assertTrue(all(row[7] == "BUILTIN_REFERENCE" for row in before))
+        self.assertTrue(all(row[8] == "UNVALIDATED" for row in before))
+
+        init_db()
+        with database.get_connection() as connection:
+            after = [tuple(row) for row in connection.execute(query).fetchall()]
+
+        self.assertEqual(after, before)
+
 
 if __name__ == "__main__":
     unittest.main()
