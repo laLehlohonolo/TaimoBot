@@ -225,7 +225,8 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
         try:
             expected = {
                 (table.name, element.parent.name, element.column.table.name,
-                 element.column.name, (element.ondelete or "NO ACTION").upper())
+                 element.column.name, (element.ondelete or "NO ACTION").upper(),
+                 (element.onupdate or "NO ACTION").upper())
                 for table in metadata.tables.values()
                 for constraint in table.foreign_key_constraints
                 for element in constraint.elements
@@ -235,7 +236,8 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
                 for table_name in EXPECTED_TABLE_NAMES:
                     for row in connection.execute(f'PRAGMA foreign_key_list("{table_name}")'):
                         actual.add((table_name, row["from"], row["table"], row["to"],
-                                    row["on_delete"].upper()))
+                                    row["on_delete"].upper(),
+                                    row["on_update"].upper()))
             self.assertEqual(actual, expected)
         finally:
             self._restore_database(directory, original_path)
