@@ -461,5 +461,59 @@ class StartupDataMigrationTests(unittest.TestCase):
         self.assertEqual(repeated, 2)
 
 
+    def test_risk_profile_migration_adds_legacy_column_and_handles_thresholds(self):
+        self.connection.execute(
+            """
+            CREATE TABLE paper_accounts (
+                account_id TEXT PRIMARY KEY,
+                starting_balance REAL NOT NULL,
+                balance REAL NOT NULL
+            )
+            """
+        )
+        self.connection.executemany(
+            """
+            INSERT INTO paper_accounts (account_id, starting_balance, balance)
+            VALUES (?, ?, ?)
+            """,
+            [
+                ("below-starter-limit", 4999.99, 4999.99),
+                ("at-starter-limit", 5000, 5000),
+                ("below-premium-limit", 24999.99, 24999.99),
+                ("at-premium-limit", 25000, 25000),
+            ],
+        )
+
+        migrate_account_risk_profiles(self.connection)
+        migrate_account_risk_profiles(self.connection)
+
+        rows = {
+            row["account_id"]: row["risk_profile"]
+            for row in self.connection.execute(
+                "SELECT account_id, risk_profile FROM paper_accounts"
+            )
+        }
+        self.assertEqual(
+            rows,
+            {
+                "below-starter-limit": "STARTER",
+                "at-starter-limit": "STANDARD",
+                "below-premium-limit": "STANDARD",
+                "at-premium-limit": "PREMIUM",
+            },
+        )
+        columns = {
+            row["name"]
+            for row in self.connection.execute(
+                "PRAGMA table_info(paper_accounts)"
+            )
+        }
+        self.assertIn("risk_profile", columns)
+        self.assertEqual(
+            sum(1 for name in columns if name == "risk_profile"),
+            1,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
