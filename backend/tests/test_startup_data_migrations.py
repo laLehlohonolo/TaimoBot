@@ -306,5 +306,44 @@ class StartupDataMigrationTests(unittest.TestCase):
         self.assertEqual(columns_after_restart, columns)
 
 
+    def test_trade_cost_ledger_preserves_existing_gross_pnl_and_costs(self):
+        self.connection.execute(
+            """
+            CREATE TABLE trades (
+                trade_id TEXT PRIMARY KEY,
+                status TEXT NOT NULL,
+                realized_pnl REAL NOT NULL DEFAULT 0,
+                gross_realized_pnl REAL,
+                spread_cost REAL NOT NULL DEFAULT 0,
+                commission_cost REAL NOT NULL DEFAULT 0,
+                swap_cost REAL NOT NULL DEFAULT 0,
+                other_costs REAL NOT NULL DEFAULT 0
+            )
+            """
+        )
+        expected = (180.0, 150.0, 2.5, 7.0, 1.5, 4.0)
+        self.connection.execute(
+            """
+            INSERT INTO trades (
+                trade_id, status, realized_pnl, gross_realized_pnl,
+                spread_cost, commission_cost, swap_cost, other_costs
+            ) VALUES (?, 'CLOSED', ?, ?, ?, ?, ?, ?)
+            """,
+            ("audited-trade", *expected),
+        )
+
+        migrate_trade_cost_ledger(self.connection)
+        migrate_trade_cost_ledger(self.connection)
+
+        row = self.connection.execute(
+            """
+            SELECT realized_pnl, gross_realized_pnl, spread_cost,
+                   commission_cost, swap_cost, other_costs
+            FROM trades WHERE trade_id = 'audited-trade'
+            """
+        ).fetchone()
+        self.assertEqual(tuple(row), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
