@@ -404,5 +404,62 @@ class StartupDataMigrationTests(unittest.TestCase):
         self.assertEqual(columns_after_restart, columns)
 
 
+    def test_milestone_backfill_keeps_joined_date_and_leaves_no_trade_unset(self):
+        self.connection.executescript(
+            """
+            CREATE TABLE users (
+                user_id TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE participant_milestones (
+                user_id TEXT PRIMARY KEY,
+                joined_at TEXT NOT NULL,
+                first_trade_at TEXT
+            );
+            CREATE TABLE paper_accounts (
+                account_id TEXT PRIMARY KEY,
+                owner_user_id TEXT
+            );
+            CREATE TABLE trades (
+                trade_id TEXT PRIMARY KEY,
+                account_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                opened_at TEXT,
+                created_at TEXT NOT NULL
+            );
+            INSERT INTO users (user_id, created_at)
+            VALUES ('user-existing', '2026-01-01T00:00:00Z'),
+                   ('user-new', '2026-03-01T00:00:00Z');
+            INSERT INTO participant_milestones (user_id, joined_at, first_trade_at)
+            VALUES ('user-existing', '2025-12-15T00:00:00Z', NULL);
+            INSERT INTO paper_accounts (account_id, owner_user_id)
+            VALUES ('account-rejected-only', 'user-existing');
+            INSERT INTO trades (trade_id, account_id, status, opened_at, created_at)
+            VALUES ('rejected-only', 'account-rejected-only', 'REJECTED',
+                    '2026-01-02T00:00:00Z', '2026-01-02T00:00:00Z');
+            """
+        )
+
+        migrate_participant_milestones(self.connection)
+
+        rows = {
+            row["user_id"]: row
+            for row in self.connection.execute(
+                "SELECT user_id, joined_at, first_trade_at "
+                "FROM participant_milestones"
+            )
+        }
+        self.assertEqual(rows["user-existing"]["joined_at"], "2025-12-15T00:00:00Z")
+        self.assertIsNone(rows["user-existing"]["first_trade_at"])
+        self.assertEqual(rows["user-new"]["joined_at"], "2026-03-01T00:00:00Z")
+        self.assertIsNone(rows["user-new"]["first_trade_at"])
+
+        migrate_participant_milestones(self.connection)
+        repeated = self.connection.execute(
+            "SELECT COUNT(*) FROM participant_milestones"
+        ).fetchone()[0]
+        self.assertEqual(repeated, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
