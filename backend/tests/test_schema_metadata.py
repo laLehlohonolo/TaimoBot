@@ -191,7 +191,12 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
         directory, original_path = self._initialized_database()
         try:
             expected = {
-                index.name: (table.name, tuple(column.name for column in index.columns))
+                index.name: (
+                    table.name,
+                    tuple(column.name for column in index.columns),
+                    bool(index.unique),
+                    bool(index.dialect_options["sqlite"].get("where")),
+                )
                 for table in metadata.tables.values() for index in table.indexes
             }
             with database.get_connection() as connection:
@@ -201,7 +206,12 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
                         if index["origin"] == "c":
                             columns = tuple(row["name"] for row in connection.execute(
                                 f'PRAGMA index_info("{index["name"]}")'))
-                            actual[index["name"]] = (table_name, columns)
+                            actual[index["name"]] = (
+                                table_name,
+                                columns,
+                                bool(index["unique"]),
+                                bool(index["partial"]),
+                            )
             self.assertEqual(actual, expected)
         finally:
             self._restore_database(directory, original_path)
