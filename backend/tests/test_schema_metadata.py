@@ -263,6 +263,64 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
         finally:
             self._restore_database(directory, original_path)
 
+    def test_primary_key_columns_and_order_match_sqlite(self):
+        directory, original_path = self._initialized_database()
+        try:
+            with database.get_connection() as connection:
+                for table_name, table in metadata.tables.items():
+                    expected = [
+                        column.name for column in table.primary_key.columns
+                    ]
+                    actual_rows = connection.execute(
+                        f'PRAGMA table_info("{table_name}")'
+                    ).fetchall()
+                    actual = [
+                        row["name"] for row in sorted(
+                            (row for row in actual_rows if row["pk"]),
+                            key=lambda row: row["pk"],
+                        )
+                    ]
+                    self.assertEqual(
+                        actual, expected,
+                        f"Primary-key columns or ordinal differ: {table_name}",
+                    )
+                    self.assertEqual(
+                        len(actual), len(expected),
+                        f"Primary-key cardinality differs: {table_name}",
+                    )
+        finally:
+            self._restore_database(directory, original_path)
+
+    def test_sqlite_integer_primary_key_rowid_alias_matches_metadata(self):
+        from sqlalchemy import Integer
+
+        directory, original_path = self._initialized_database()
+        try:
+            with database.get_connection() as connection:
+                for table_name, table in metadata.tables.items():
+                    primary_key_columns = list(table.primary_key.columns)
+                    expected_rowid_alias = (
+                        len(primary_key_columns) == 1
+                        and isinstance(primary_key_columns[0].type, Integer)
+                        and not isinstance(primary_key_columns[0].type, type(None))
+                    )
+                    actual_rows = connection.execute(
+                        f'PRAGMA table_info("{table_name}")'
+                    ).fetchall()
+                    actual_primary_keys = [
+                        row for row in actual_rows if row["pk"]
+                    ]
+                    actual_rowid_alias = (
+                        len(actual_primary_keys) == 1
+                        and actual_primary_keys[0]["type"].strip().upper() == "INTEGER"
+                    )
+                    self.assertEqual(
+                        actual_rowid_alias, expected_rowid_alias,
+                        f"SQLite INTEGER PRIMARY KEY rowid-alias semantics differ: {table_name}",
+                    )
+        finally:
+            self._restore_database(directory, original_path)
+
     def test_metadata_declares_all_twelve_named_indexes(self):
         named_indexes = {index.name for table in metadata.tables.values()
                          for index in table.indexes}
