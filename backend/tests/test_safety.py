@@ -111,6 +111,28 @@ class PersistentEmergencyStopTests(unittest.TestCase):
         self.assertEqual(first_value, 1)
         self.assertEqual(second_value, 1)
 
+    def test_initial_safety_singleton_is_seeded_once_and_defaults_to_safe(self):
+        with database.get_connection() as connection:
+            rows = connection.execute(
+                "SELECT singleton_id, emergency_stop_active "
+                "FROM system_safety_state ORDER BY singleton_id"
+            ).fetchall()
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["singleton_id"], 1)
+        self.assertEqual(rows[0]["emergency_stop_active"], 0)
+
+        init_db()
+        with database.get_connection() as connection:
+            rows_after = connection.execute(
+                "SELECT singleton_id, emergency_stop_active "
+                "FROM system_safety_state ORDER BY singleton_id"
+            ).fetchall()
+
+        self.assertEqual(len(rows_after), 1)
+        self.assertEqual(rows_after[0]["singleton_id"], 1)
+        self.assertEqual(rows_after[0]["emergency_stop_active"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
