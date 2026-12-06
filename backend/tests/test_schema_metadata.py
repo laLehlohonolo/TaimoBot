@@ -35,7 +35,7 @@ def _metadata_affinity(column):
 def _normalize_sql(value):
     if value is None:
         return None
-    value = re.sub(r"\\s+", "", str(value)).upper()
+    value = re.sub(r"\s+", "", str(value)).upper()
     while value.startswith("(") and value.endswith(")"):
         value = value[1:-1]
     return value
