@@ -97,3 +97,53 @@ Before implementing a second engine:
 The current schema is small enough to map deliberately, but the surrounding operational behaviour is not a simple database swap. The safest next implementation step is to formalize the existing SQLite behaviour as a tested persistence contract and introduce versioned migrations without changing runtime behaviour. PostgreSQL should then be implemented as the first independent adapter and migration target.
 
 No application database was switched, no data was migrated, no paid provider was configured, and no new database backend is currently supported.
+
+
+## 7. Follow-up schema inventory correction (2026-12-06)
+
+A complete second pass over the current `backend/app/database.py` found that the first inventory above is incomplete. The current initializer contains **14 tables**, not 11. The earlier table count must not be used as a baseline for SQLAlchemy metadata or an Alembic revision.
+
+Additional tables omitted from the first pass:
+
+| Table | Purpose / observed structure |
+|---|---|
+| `brain_session_calendars` | Versioned provider/symbol calendar records; unique provider/symbol/version; source/admin review flags; immutable source record enforced by trigger |
+| `brain_session_calendar_decisions` | Append-only verification/approval/rejection decisions with actor, rationale and evidence URL |
+| `brain_session_calendar_audit` | Append-only calendar audit events |
+
+The current initializer also creates **four append-only/immutability trigger protections**:
+- `trg_brain_calendar_record_immutable`
+- `trg_brain_calendar_no_delete`
+- `trg_brain_session_calendar_decisions_no_update`
+- `trg_brain_session_calendar_decisions_no_delete`
+- `trg_brain_session_calendar_audit_no_update`
+- `trg_brain_session_calendar_audit_no_delete`
+
+Correction: this is six trigger objects, not four. Their exact DDL and error semantics must be preserved in any target-engine implementation. The calendar tables also include foreign keys from decisions/audit to calendar records; the current DDL does not declare cascade deletion.
+
+The current initializer creates 12 named indexes:
+- `idx_auth_sessions_user`
+- `idx_copy_relationships_source`
+- `idx_copy_relationships_follower`
+- `idx_copy_executions_source_trade`
+- `idx_copy_executions_copied_trade`
+- `idx_trades_account`
+- `idx_trades_status`
+- `idx_strategy_knowledge_owner`
+- `idx_strategy_knowledge_category`
+- `idx_trades_position_group`
+- `idx_trades_copy_group`
+- `idx_position_groups_account`
+
+Schema changes also include imperative additions to `trades`, `paper_accounts`, and `copy_executions`; those columns are not all visible in the original CREATE TABLE statements. A correct baseline must describe the **post-init_db() schema**, not merely the initial CREATE TABLE statements.
+
+### Revised baseline gate
+
+Before metadata or Alembic baseline creation, the next audit must:
+1. Capture the post-initialization column definitions for all 14 tables from a fresh disposable SQLite database.
+2. Capture all primary keys, unique constraints, check constraints, foreign keys, indexes, and six trigger definitions.
+3. Compare that result with a separately initialized legacy-schema fixture that runs the imperative migrations.
+4. Record all default expressions, nullability, affinity/type and collation behaviour.
+5. Add automated parity assertions so future changes cannot silently omit a table, index, constraint or trigger.
+
+No Alembic baseline is authorized by this inventory correction. Runtime remains on the existing SQLite path.
