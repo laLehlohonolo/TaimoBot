@@ -382,6 +382,8 @@ class StartupDataMigrationTests(unittest.TestCase):
             """
         )
 
+        # Exercise the declared relationship with SQLite FK enforcement enabled.
+        self.connection.execute("PRAGMA foreign_keys = ON")
         migrate_account_ownership(self.connection)
 
         columns = {
@@ -414,6 +416,13 @@ class StartupDataMigrationTests(unittest.TestCase):
         self.assertEqual(legacy["starting_balance"], 10000)
         self.assertEqual(legacy["balance"], 9750)
         self.assertIsNone(legacy["owner_user_id"])
+
+        # A nonexistent user must not be accepted as an account owner.
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.connection.execute(
+                "UPDATE paper_accounts SET owner_user_id = 'missing-user' "
+                "WHERE account_id = 'legacy-account'"
+            )
 
         # An explicit later assignment must survive repeated startup migration.
         self.connection.execute(
