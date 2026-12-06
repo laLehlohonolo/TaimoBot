@@ -165,12 +165,19 @@ class StartupDataMigrationTests(unittest.TestCase):
 
         self.assertIsNone(legacy["lease_token"])
         self.assertIsNotNone(legacy["lease_expires_at"])
+        first_legacy_expiry = legacy["lease_expires_at"]
         self.assertEqual(claimed["lease_token"], "worker-token")
         self.assertEqual(claimed["lease_expires_at"], "2099-01-01T00:00:00Z")
         self.assertIsNone(failed["lease_expires_at"])
 
-        # Re-running startup migration must not steal or shorten a live lease.
+        # Re-running startup migration must preserve both the legacy expiry
+        # timestamp and any active worker-owned lease.
         migrate_copy_execution_leases(self.connection)
+        legacy_after_restart = self.connection.execute(
+            "SELECT lease_expires_at FROM copy_executions "
+            "WHERE execution_id = 'legacy-pending'"
+        ).fetchone()
+        self.assertEqual(legacy_after_restart["lease_expires_at"], first_legacy_expiry)
         claimed_after_restart = self.connection.execute(
             "SELECT lease_token, lease_expires_at FROM copy_executions "
             "WHERE execution_id = 'claimed-pending'"
