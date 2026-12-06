@@ -21,6 +21,73 @@ class SQLitePersistenceContractTests(unittest.TestCase):
         database.DB_PATH = self.original_db_path
         self.temp_dir.cleanup()
 
+
+    def test_initialized_schema_inventory_includes_calendar_protections(self):
+        expected_tables = {
+            "users",
+            "participant_milestones",
+            "auth_login_attempts",
+            "auth_sessions",
+            "paper_accounts",
+            "trades",
+            "position_groups",
+            "copy_relationships",
+            "copy_executions",
+            "system_safety_state",
+            "strategy_knowledge",
+            "brain_session_calendars",
+            "brain_session_calendar_decisions",
+            "brain_session_calendar_audit",
+        }
+        expected_indexes = {
+            "idx_auth_sessions_user",
+            "idx_copy_relationships_source",
+            "idx_copy_relationships_follower",
+            "idx_copy_executions_source_trade",
+            "idx_copy_executions_copied_trade",
+            "idx_trades_account",
+            "idx_trades_status",
+            "idx_strategy_knowledge_owner",
+            "idx_strategy_knowledge_category",
+            "idx_trades_position_group",
+            "idx_trades_copy_group",
+            "idx_position_groups_account",
+        }
+        expected_triggers = {
+            "trg_brain_calendar_record_immutable",
+            "trg_brain_calendar_no_delete",
+            "trg_brain_session_calendar_decisions_no_update",
+            "trg_brain_session_calendar_decisions_no_delete",
+            "trg_brain_session_calendar_audit_no_update",
+            "trg_brain_session_calendar_audit_no_delete",
+        }
+
+        with database.get_connection() as connection:
+            tables = {
+                row["name"]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master "
+                    "WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+                ).fetchall()
+            }
+            indexes = {
+                row["name"]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master "
+                    "WHERE type = 'index' AND name NOT LIKE 'sqlite_%'"
+                ).fetchall()
+            }
+            triggers = {
+                row["name"]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'trigger'"
+                ).fetchall()
+            }
+
+        self.assertEqual(tables, expected_tables)
+        self.assertEqual(indexes, expected_indexes)
+        self.assertEqual(triggers, expected_triggers)
+
     def test_connection_returns_named_rows(self):
         with database.get_connection() as connection:
             row = connection.execute(
