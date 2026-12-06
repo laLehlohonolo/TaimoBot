@@ -88,6 +88,47 @@ class SQLitePersistenceContractTests(unittest.TestCase):
         self.assertEqual(indexes, expected_indexes)
         self.assertEqual(triggers, expected_triggers)
 
+
+    def test_initialized_schema_columns_and_foreign_key_inventory_are_stable(self):
+        expected_columns = {
+            "auth_login_attempts": {"email", "attempts", "window_started_at", "locked_until"},
+            "auth_sessions": {"token_hash", "user_id", "expires_at", "created_at"},
+            "brain_session_calendar_audit": {"audit_id", "calendar_id", "event_type", "actor_user_id", "details_json", "created_at"},
+            "brain_session_calendar_decisions": {"decision_id", "calendar_id", "actor_user_id", "actor_email", "decision", "rationale", "evidence_url", "created_at"},
+            "brain_session_calendars": {"calendar_id", "provider", "symbol", "version", "status", "source_verified", "admin_reviewed", "submitted_by", "reviewed_by", "record_json", "created_at"},
+            "copy_executions": {"copy_execution_id", "relationship_id", "source_trade_id", "copied_trade_id", "status", "failure_reason", "created_at", "updated_at", "lease_token", "lease_expires_at"},
+            "copy_relationships": {"relationship_id", "source_account_id", "follower_account_id", "status", "created_at", "updated_at"},
+            "paper_accounts": {"account_id", "owner_user_id", "starting_balance", "balance", "risk_profile", "created_at"},
+            "participant_milestones": {"user_id", "joined_at", "first_trade_at"},
+            "position_groups": {"group_id", "account_id", "symbol", "side", "status", "created_at", "closed_at"},
+            "strategy_knowledge": {"strategy_id", "owner_user_id", "name", "category", "description", "entry_logic", "exit_logic", "risk_notes", "provenance", "evidence_status", "created_at", "updated_at"},
+            "system_safety_state": {"singleton_id", "emergency_stop_active", "updated_at"},
+            "trades": {"trade_id", "account_id", "client_order_id", "symbol", "side", "quantity", "entry_price", "stop_loss", "take_profit", "status", "risk_amount", "realized_pnl", "opened_at", "closed_at", "created_at", "position_group_id", "copied_from_trade_id", "copy_group_id", "gross_realized_pnl", "spread_cost", "commission_cost", "swap_cost", "other_costs"},
+            "users": {"user_id", "email", "password_hash", "created_at"},
+        }
+
+        with database.get_connection() as connection:
+            actual_columns = {
+                table: {
+                    row["name"]
+                    for row in connection.execute(
+                        f"PRAGMA table_xinfo('{table}')"
+                    ).fetchall()
+                    if row["hidden"] == 0
+                }
+                for table in expected_columns
+            }
+            foreign_key_count = sum(
+                len(connection.execute(
+                    f"PRAGMA foreign_key_list('{table}')"
+                ).fetchall())
+                for table in expected_columns
+            )
+
+        self.assertEqual(actual_columns, expected_columns)
+        self.assertEqual(sum(map(len, actual_columns.values())), 107)
+        self.assertEqual(foreign_key_count, 13)
+
     def test_connection_returns_named_rows(self):
         with database.get_connection() as connection:
             row = connection.execute(
