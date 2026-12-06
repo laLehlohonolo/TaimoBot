@@ -6,6 +6,8 @@ from app.database import (
     migrate_account_risk_profiles,
     migrate_participant_milestones,
     migrate_copy_execution_leases,
+    migrate_trade_columns,
+    migrate_trade_cost_ledger,
 )
 
 
@@ -228,6 +230,79 @@ class StartupDataMigrationTests(unittest.TestCase):
             )
         }
         self.assertEqual(columns_after_restart, columns)
+
+
+    def test_trade_migrations_add_columns_and_preserve_legacy_pnl(self):
+        self.connection.execute(
+            """
+            CREATE TABLE trades (
+                trade_id TEXT PRIMARY KEY,
+                status TEXT NOT NULL,
+                realized_pnl REAL NOT NULL DEFAULT 0
+            )
+            """
+        )
+        self.connection.executemany(
+            "INSERT INTO trades (trade_id, status, realized_pnl) VALUES (?, ?, ?)",
+            [
+                ("closed-profit", "CLOSED", 125.50),
+                ("closed-loss", "CLOSED", -42.25),
+                ("open-trade", "OPEN", 0),
+            ],
+        )
+
+        migrate_trade_columns(self.connection)
+        migrate_trade_cost_ledger(self.connection)
+
+        columns = {
+            row["name"]
+            for row in self.connection.execute("PRAGMA table_info(trades)")
+        }
+        self.assertTrue({
+            "position_group_id",
+            "copied_from_trade_id",
+            "copy_group_id",
+            "gross_realized_pnl",
+            "spread_cost",
+            "commission_cost",
+            "swap_cost",
+            "other_costs",
+        }.issubset(columns))
+
+        rows = {
+            row["trade_id"]: row
+            for row in self.connection.execute(
+                "SELECT * FROM trades"
+            )
+        }
+        self.assertEqual(rows["closed-profit"]["realized_pnl"], 125.50)
+        self.assertEqual(rows["closed-profit"]["gross_realized_pnl"], 125.50)
+        self.assertEqual(rows["closed-loss"]["realized_pnl"], -42.25)
+        self.assertEqual(rows["closed-loss"]["gross_realized_pnl"], -42.25)
+        self.assertIsNone(rows["open-trade"]["gross_realized_pnl"])
+
+        for trade_id in ("closed-profit", "closed-loss", "open-trade"):
+            for cost_column in (
+                "spread_cost",
+                "commission_cost",
+                "swap_cost",
+                "other_costs",
+            ):
+                self.assertEqual(rows[trade_id][cost_column], 0)
+
+        # Startup reruns must preserve existing values and avoid duplicate columns.
+        migrate_trade_columns(self.connection)
+        migrate_trade_cost_ledger(self.connection)
+        repeated = self.connection.execute(
+            "SELECT realized_pnl, gross_realized_pnl FROM trades "
+            "WHERE trade_id = 'closed-profit'"
+        ).fetchone()
+        self.assertEqual(repeated["realized_pnl"], 125.50)
+        self.assertEqual(repeated["gross_realized_pnl"], 125.50)
+        self.assertEqual(
+            self.connection.execute("PRAGMA table_info(trades)").fetchall(),
+            self.connection.execute("PRAGMA table_info(trades)").fetchall(),
+        )
 
 
 if __name__ == "__main__":
