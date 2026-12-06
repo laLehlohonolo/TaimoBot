@@ -263,6 +263,53 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
         finally:
             self._restore_database(directory, original_path)
 
+    def test_append_only_trigger_inventory_matches_portability_contract(self):
+        directory, original_path = self._initialized_database()
+        expected = {
+            "trg_brain_calendar_record_immutable": (
+                "brain_session_calendars",
+                "BEFOREUPDATEOFRECORD_JSONONBRAIN_SESSION_CALENDARS",
+            ),
+            "trg_brain_calendar_no_delete": (
+                "brain_session_calendars",
+                "BEFOREDELETEONBRAIN_SESSION_CALENDARS",
+            ),
+            "trg_brain_session_calendar_decisions_no_update": (
+                "brain_session_calendar_decisions",
+                "BEFOREUPDATEONBRAIN_SESSION_CALENDAR_DECISIONS",
+            ),
+            "trg_brain_session_calendar_decisions_no_delete": (
+                "brain_session_calendar_decisions",
+                "BEFOREDELETEONBRAIN_SESSION_CALENDAR_DECISIONS",
+            ),
+            "trg_brain_session_calendar_audit_no_update": (
+                "brain_session_calendar_audit",
+                "BEFOREUPDATEONBRAIN_SESSION_CALENDAR_AUDIT",
+            ),
+            "trg_brain_session_calendar_audit_no_delete": (
+                "brain_session_calendar_audit",
+                "BEFOREDELETEONBRAIN_SESSION_CALENDAR_AUDIT",
+            ),
+        }
+        try:
+            with database.get_connection() as connection:
+                rows = connection.execute(
+                    "SELECT name, tbl_name, sql FROM sqlite_master "
+                    "WHERE type = 'trigger'"
+                ).fetchall()
+                actual = {row["name"]: row for row in rows}
+                self.assertEqual(set(actual), set(expected))
+                for trigger_name, (table_name, event_signature) in expected.items():
+                    self.assertEqual(actual[trigger_name]["tbl_name"], table_name)
+                    normalized_sql = _normalize_sql(actual[trigger_name]["sql"])
+                    self.assertIn(
+                        event_signature,
+                        normalized_sql,
+                        f"Trigger event differs: {trigger_name}",
+                    )
+        finally:
+            self._restore_database(directory, original_path)
+
     def test_primary_key_columns_and_order_match_sqlite(self):
         directory, original_path = self._initialized_database()
         try:
