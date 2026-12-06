@@ -32,7 +32,7 @@ def _metadata_affinity(column):
     return "NUMERIC"
 
 
-def _normalize_default(value):
+def _normalize_sql(value):
     if value is None:
         return None
     value = re.sub(r"\\s+", "", str(value)).upper()
@@ -41,13 +41,48 @@ def _normalize_default(value):
     return value
 
 
+def _extract_check_expressions(create_sql):
+    """Extract CHECK expressions while respecting nested parentheses."""
+    expressions = []
+    upper = create_sql.upper()
+    cursor = 0
+    while True:
+        start = upper.find("CHECK", cursor)
+        if start < 0:
+            break
+        opening = upper.find("(", start + len("CHECK"))
+        if opening < 0:
+            break
+        depth = 0
+        quote = None
+        for index in range(opening, len(create_sql)):
+            char = create_sql[index]
+            if quote:
+                if char == quote:
+                    quote = None
+                continue
+            if char in ("'", '"', "`"):
+                quote = char
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0:
+                    expressions.append(create_sql[opening + 1:index])
+                    cursor = index + 1
+                    break
+        else:
+            raise AssertionError("Unbalanced CHECK expression in SQLite schema")
+    return {_normalize_sql(expression) for expression in expressions}
+
+
 class SQLAlchemySchemaMetadataTests(unittest.TestCase):
     def _initialized_database(self):
         directory = tempfile.TemporaryDirectory()
         original_path = database.DB_PATH
         database.DB_PATH = Path(directory.name) / "schema-parity.sqlite3"
         database.init_db()
-        return directory, original_path, database.DB_PATH
+        return directory, original_path
 
     def _restore_database(self, directory, original_path):
         database.DB_PATH = original_path
@@ -58,7 +93,7 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
         self.assertEqual(len(metadata.tables), 14)
 
     def test_metadata_columns_match_fresh_initialized_sqlite_schema(self):
-        directory, original_path, _ = self._initialized_database()
+        directory, original_path = self._initialized_database()
         try:
             with database.get_connection() as connection:
                 actual_names = {
@@ -79,23 +114,21 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
             self._restore_database(directory, original_path)
 
     def test_sqlite_type_affinities_match_metadata_for_every_column(self):
-        directory, original_path, _ = self._initialized_database()
+        directory, original_path = self._initialized_database()
         try:
             with database.get_connection() as connection:
                 for table_name, table in metadata.tables.items():
                     actual = {row["name"]: row for row in connection.execute(
                         f'PRAGMA table_info("{table_name}")')}
                     for column in table.columns:
-                        self.assertEqual(
-                            _sqlite_affinity(actual[column.name]["type"]),
-                            _metadata_affinity(column),
-                            f"Type affinity differs: {table_name}.{column.name}",
-                        )
+                        self.assertEqual(_sqlite_affinity(actual[column.name]["type"]),
+                                         _metadata_affinity(column),
+                                         f"Type affinity differs: {table_name}.{column.name}")
         finally:
             self._restore_database(directory, original_path)
 
     def test_non_primary_key_nullability_matches_metadata(self):
-        directory, original_path, _ = self._initialized_database()
+        directory, original_path = self._initialized_database()
         try:
             with database.get_connection() as connection:
                 for table_name, table in metadata.tables.items():
@@ -103,19 +136,16 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
                         f'PRAGMA table_info("{table_name}")')}
                     for column in table.columns:
                         if column.primary_key:
-                            # SQLite reports notnull=0 for some rowid-backed PKs;
-                            # this is not equivalent to an ordinary nullable column.
+                            # SQLite reports notnull=0 for some rowid-backed PKs.
                             continue
-                        self.assertEqual(
-                            bool(actual[column.name]["notnull"]),
-                            not column.nullable,
-                            f"Nullability differs: {table_name}.{column.name}",
-                        )
+                        self.assertEqual(bool(actual[column.name]["notnull"]),
+                                         not column.nullable,
+                                         f"Nullability differs: {table_name}.{column.name}")
         finally:
             self._restore_database(directory, original_path)
 
     def test_server_defaults_match_for_every_column(self):
-        directory, original_path, _ = self._initialized_database()
+        directory, original_path = self._initialized_database()
         try:
             with database.get_connection() as connection:
                 for table_name, table in metadata.tables.items():
@@ -128,16 +158,14 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
                             and hasattr(column.server_default.arg, "text")
                             else None
                         )
-                        self.assertEqual(
-                            _normalize_default(actual[column.name]["dflt_value"]),
-                            _normalize_default(expected),
-                            f"Default differs: {table_name}.{column.name}",
-                        )
+                        self.assertEqual(_normalize_sql(actual[column.name]["dflt_value"]),
+                                         _normalize_sql(expected),
+                                         f"Default differs: {table_name}.{column.name}")
         finally:
             self._restore_database(directory, original_path)
 
     def test_unique_constraints_match_sqlite_unique_indexes(self):
-        directory, original_path, _ = self._initialized_database()
+        directory, original_path = self._initialized_database()
         try:
             with database.get_connection() as connection:
                 for table_name, table in metadata.tables.items():
@@ -146,22 +174,21 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
                         for constraint in table.constraints
                         if constraint.__class__.__name__ == "UniqueConstraint"
                     }
-                    expected.update(
-                        frozenset((column.name,))
-                        for column in table.columns if column.unique
-                    )
+                    expected.update(frozenset((column.name,))
+                                    for column in table.columns if column.unique)
                     actual = set()
                     for index in connection.execute(f'PRAGMA index_list("{table_name}")'):
                         if index["unique"] and index["origin"] == "u":
                             names = tuple(row["name"] for row in connection.execute(
                                 f'PRAGMA index_info("{index["name"]}")'))
                             actual.add(frozenset(names))
-                    self.assertEqual(actual, expected, f"Unique constraints differ: {table_name}")
+                    self.assertEqual(actual, expected,
+                                     f"Unique constraints differ: {table_name}")
         finally:
             self._restore_database(directory, original_path)
 
     def test_named_index_columns_and_order_match_sqlite(self):
-        directory, original_path, _ = self._initialized_database()
+        directory, original_path = self._initialized_database()
         try:
             expected = {
                 index.name: (table.name, tuple(column.name for column in index.columns))
@@ -180,34 +207,61 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
             self._restore_database(directory, original_path)
 
     def test_email_unique_index_preserves_nocase_collation(self):
-        directory, original_path, _ = self._initialized_database()
+        directory, original_path = self._initialized_database()
         try:
             with database.get_connection() as connection:
                 indexes = connection.execute('PRAGMA index_list("users")').fetchall()
                 unique_index = next(row["name"] for row in indexes
                                     if row["unique"] and row["origin"] == "u")
-                details = connection.execute(
-                    f'PRAGMA index_xinfo("{unique_index}")'
-                ).fetchall()
+                details = connection.execute(f'PRAGMA index_xinfo("{unique_index}")').fetchall()
                 email = next(row for row in details if row["name"] == "email")
                 self.assertEqual(email["coll"], "NOCASE")
                 self.assertEqual(metadata.tables["users"].c.email.type.collation, "NOCASE")
         finally:
             self._restore_database(directory, original_path)
 
-    def test_metadata_declares_all_captured_foreign_key_relationships(self):
-        foreign_keys = {
-            (table.name, element.parent.name, element.column.table.name,
-             element.column.name, element.ondelete)
-            for table in metadata.tables.values()
-            for constraint in table.foreign_key_constraints
-            for element in constraint.elements
-        }
-        self.assertEqual(len(foreign_keys), 13)
-        self.assertIn(("participant_milestones", "user_id", "users", "user_id", "CASCADE"),
-                      foreign_keys)
-        self.assertIn(("strategy_knowledge", "owner_user_id", "users", "user_id", "CASCADE"),
-                      foreign_keys)
+    def test_foreign_key_columns_and_delete_actions_match_sqlite(self):
+        directory, original_path = self._initialized_database()
+        try:
+            expected = {
+                (table.name, element.parent.name, element.column.table.name,
+                 element.column.name, (element.ondelete or "NO ACTION").upper())
+                for table in metadata.tables.values()
+                for constraint in table.foreign_key_constraints
+                for element in constraint.elements
+            }
+            with database.get_connection() as connection:
+                actual = set()
+                for table_name in EXPECTED_TABLE_NAMES:
+                    for row in connection.execute(f'PRAGMA foreign_key_list("{table_name}")'):
+                        actual.add((table_name, row["from"], row["table"], row["to"],
+                                    row["on_delete"].upper()))
+            self.assertEqual(actual, expected)
+        finally:
+            self._restore_database(directory, original_path)
+
+    def test_check_constraints_match_sqlite_create_table_definitions(self):
+        directory, original_path = self._initialized_database()
+        try:
+            expected = {
+                table_name: {
+                    _normalize_sql(constraint.sqltext)
+                    for constraint in table.constraints
+                    if constraint.__class__.__name__ == "CheckConstraint"
+                }
+                for table_name, table in metadata.tables.items()
+            }
+            with database.get_connection() as connection:
+                for table_name in EXPECTED_TABLE_NAMES:
+                    row = connection.execute(
+                        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+                        (table_name,),
+                    ).fetchone()
+                    actual = _extract_check_expressions(row["sql"])
+                    self.assertEqual(actual, expected[table_name],
+                                     f"CHECK constraints differ: {table_name}")
+        finally:
+            self._restore_database(directory, original_path)
 
     def test_metadata_declares_all_twelve_named_indexes(self):
         named_indexes = {index.name for table in metadata.tables.values()
