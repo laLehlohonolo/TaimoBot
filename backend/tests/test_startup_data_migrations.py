@@ -8,6 +8,7 @@ from app.database import (
     migrate_copy_execution_leases,
     migrate_trade_columns,
     migrate_trade_cost_ledger,
+    migrate_account_ownership,
 )
 
 
@@ -343,6 +344,64 @@ class StartupDataMigrationTests(unittest.TestCase):
             """
         ).fetchone()
         self.assertEqual(tuple(row), expected)
+
+
+    def test_account_ownership_migration_preserves_legacy_accounts_unassigned(self):
+        self.connection.executescript(
+            """
+            CREATE TABLE users (
+                user_id TEXT PRIMARY KEY
+            );
+            CREATE TABLE paper_accounts (
+                account_id TEXT PRIMARY KEY,
+                starting_balance REAL NOT NULL,
+                balance REAL NOT NULL
+            );
+            INSERT INTO users (user_id) VALUES ('known-user');
+            INSERT INTO paper_accounts (account_id, starting_balance, balance)
+            VALUES ('legacy-account', 10000, 9750);
+            """
+        )
+
+        migrate_account_ownership(self.connection)
+
+        columns = {
+            row["name"]
+            for row in self.connection.execute(
+                "PRAGMA table_info(paper_accounts)"
+            )
+        }
+        self.assertIn("owner_user_id", columns)
+
+        legacy = self.connection.execute(
+            """
+            SELECT account_id, starting_balance, balance, owner_user_id
+            FROM paper_accounts WHERE account_id = 'legacy-account'
+            """
+        ).fetchone()
+        self.assertEqual(legacy["account_id"], "legacy-account")
+        self.assertEqual(legacy["starting_balance"], 10000)
+        self.assertEqual(legacy["balance"], 9750)
+        self.assertIsNone(legacy["owner_user_id"])
+
+        # An explicit later assignment must survive repeated startup migration.
+        self.connection.execute(
+            "UPDATE paper_accounts SET owner_user_id = 'known-user' "
+            "WHERE account_id = 'legacy-account'"
+        )
+        migrate_account_ownership(self.connection)
+        assigned = self.connection.execute(
+            "SELECT owner_user_id FROM paper_accounts "
+            "WHERE account_id = 'legacy-account'"
+        ).fetchone()
+        self.assertEqual(assigned["owner_user_id"], "known-user")
+        columns_after_restart = {
+            row["name"]
+            for row in self.connection.execute(
+                "PRAGMA table_info(paper_accounts)"
+            )
+        }
+        self.assertEqual(columns_after_restart, columns)
 
 
 if __name__ == "__main__":
