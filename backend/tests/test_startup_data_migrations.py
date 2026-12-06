@@ -179,5 +179,56 @@ class StartupDataMigrationTests(unittest.TestCase):
         )
 
 
+    def test_copy_lease_migration_adds_missing_columns_to_legacy_table(self):
+        self.connection.execute(
+            """
+            CREATE TABLE copy_executions (
+                execution_id TEXT PRIMARY KEY,
+                status TEXT NOT NULL
+            )
+            """
+        )
+        self.connection.executemany(
+            "INSERT INTO copy_executions (execution_id, status) VALUES (?, ?)",
+            [
+                ("legacy-pending", "PENDING"),
+                ("legacy-failed", "FAILED"),
+            ],
+        )
+
+        migrate_copy_execution_leases(self.connection)
+
+        columns = {
+            row["name"]
+            for row in self.connection.execute(
+                "PRAGMA table_info(copy_executions)"
+            )
+        }
+        self.assertIn("lease_token", columns)
+        self.assertIn("lease_expires_at", columns)
+
+        rows = {
+            row["execution_id"]: row
+            for row in self.connection.execute(
+                "SELECT execution_id, lease_token, lease_expires_at "
+                "FROM copy_executions"
+            )
+        }
+        self.assertIsNone(rows["legacy-pending"]["lease_token"])
+        self.assertIsNotNone(rows["legacy-pending"]["lease_expires_at"])
+        self.assertIsNone(rows["legacy-failed"]["lease_token"])
+        self.assertIsNone(rows["legacy-failed"]["lease_expires_at"])
+
+        # A second startup must safely recognize the columns already exist.
+        migrate_copy_execution_leases(self.connection)
+        columns_after_restart = {
+            row["name"]
+            for row in self.connection.execute(
+                "PRAGMA table_info(copy_executions)"
+            )
+        }
+        self.assertEqual(columns_after_restart, columns)
+
+
 if __name__ == "__main__":
     unittest.main()
