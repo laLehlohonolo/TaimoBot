@@ -24,5 +24,7 @@ jobs:
         run: pip install -r requirements.txt
       - name: Run SQLite and SQLAlchemy persistence contract tests
         run: python -m unittest discover -s tests -p 'test_persistence*.py' -v
+      - name: Capture full post-init SQLite schema from a disposable database
+        run: python scripts/dump_sqlite_schema.py
       - name: Run complete backend unittest suite
         run: python -m unittest discover -s tests -v
