@@ -391,6 +391,18 @@ class StartupDataMigrationTests(unittest.TestCase):
             )
         }
         self.assertIn("owner_user_id", columns)
+        ownership_foreign_keys = self.connection.execute(
+            "PRAGMA foreign_key_list(paper_accounts)"
+        ).fetchall()
+        self.assertTrue(
+            any(
+                row["table"] == "users"
+                and row["from"] == "owner_user_id"
+                and row["to"] == "user_id"
+                for row in ownership_foreign_keys
+            ),
+            "owner_user_id must retain its users(user_id) foreign-key relationship",
+        )
 
         legacy = self.connection.execute(
             """
