@@ -129,6 +129,72 @@ class SQLitePersistenceContractTests(unittest.TestCase):
         self.assertEqual(sum(map(len, actual_columns.values())), 107)
         self.assertEqual(foreign_key_count, 13)
 
+    def test_initialized_schema_foreign_keys_and_named_index_columns_are_stable(self):
+        expected_foreign_keys = {
+            ("auth_sessions", "user_id", "users", "user_id", "CASCADE"),
+            ("brain_session_calendar_audit", "calendar_id", "brain_session_calendars", "calendar_id", "NO ACTION"),
+            ("brain_session_calendar_decisions", "calendar_id", "brain_session_calendars", "calendar_id", "NO ACTION"),
+            ("copy_executions", "copied_trade_id", "trades", "trade_id", "NO ACTION"),
+            ("copy_executions", "source_trade_id", "trades", "trade_id", "NO ACTION"),
+            ("copy_executions", "relationship_id", "copy_relationships", "relationship_id", "NO ACTION"),
+            ("copy_relationships", "follower_account_id", "paper_accounts", "account_id", "NO ACTION"),
+            ("copy_relationships", "source_account_id", "paper_accounts", "account_id", "NO ACTION"),
+            ("paper_accounts", "owner_user_id", "users", "user_id", "NO ACTION"),
+            ("participant_milestones", "user_id", "users", "user_id", "CASCADE"),
+            ("position_groups", "account_id", "paper_accounts", "account_id", "NO ACTION"),
+            ("strategy_knowledge", "owner_user_id", "users", "user_id", "CASCADE"),
+            ("trades", "account_id", "paper_accounts", "account_id", "NO ACTION"),
+        }
+        expected_named_indexes = {
+            "idx_auth_sessions_user": ("user_id",),
+            "idx_copy_relationships_source": ("source_account_id", "status"),
+            "idx_copy_relationships_follower": ("follower_account_id", "status"),
+            "idx_copy_executions_source_trade": ("source_trade_id",),
+            "idx_copy_executions_copied_trade": ("copied_trade_id",),
+            "idx_trades_account": ("account_id",),
+            "idx_trades_status": ("status",),
+            "idx_strategy_knowledge_owner": ("owner_user_id", "created_at"),
+            "idx_strategy_knowledge_category": ("category", "evidence_status"),
+            "idx_trades_position_group": ("position_group_id",),
+            "idx_trades_copy_group": ("copy_group_id",),
+            "idx_position_groups_account": ("account_id",),
+        }
+
+        with database.get_connection() as connection:
+            actual_foreign_keys = set()
+            for table in (
+                "users", "participant_milestones", "auth_login_attempts",
+                "auth_sessions", "paper_accounts", "trades", "position_groups",
+                "copy_relationships", "copy_executions", "system_safety_state",
+                "strategy_knowledge", "brain_session_calendars",
+                "brain_session_calendar_decisions", "brain_session_calendar_audit",
+            ):
+                actual_foreign_keys.update(
+                    (
+                        table, row["from"], row["table"], row["to"],
+                        row["on_delete"],
+                    )
+                    for row in connection.execute(
+                        f"PRAGMA foreign_key_list('{table}')"
+                    ).fetchall()
+                )
+
+            actual_named_indexes = {
+                row["name"]: tuple(
+                    column["name"]
+                    for column in connection.execute(
+                        f"PRAGMA index_info('{row['name']}')"
+                    ).fetchall()
+                )
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master "
+                    "WHERE type = 'index' AND name NOT LIKE 'sqlite_%'"
+                ).fetchall()
+            }
+
+        self.assertEqual(actual_foreign_keys, expected_foreign_keys)
+        self.assertEqual(actual_named_indexes, expected_named_indexes)
+
     def test_connection_returns_named_rows(self):
         with database.get_connection() as connection:
             row = connection.execute(
