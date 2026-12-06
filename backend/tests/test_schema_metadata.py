@@ -170,18 +170,18 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
             with database.get_connection() as connection:
                 for table_name, table in metadata.tables.items():
                     expected = {
-                        frozenset(column.name for column in constraint.columns)
+                        tuple(column.name for column in constraint.columns)
                         for constraint in table.constraints
                         if constraint.__class__.__name__ == "UniqueConstraint"
                     }
-                    expected.update(frozenset((column.name,))
+                    expected.update((column.name,)
                                     for column in table.columns if column.unique)
                     actual = set()
                     for index in connection.execute(f'PRAGMA index_list("{table_name}")'):
                         if index["unique"] and index["origin"] == "u":
                             names = tuple(row["name"] for row in connection.execute(
                                 f'PRAGMA index_info("{index["name"]}")'))
-                            actual.add(frozenset(names))
+                            actual.add(names)
                     self.assertEqual(actual, expected,
                                      f"Unique constraints differ: {table_name}")
         finally:
