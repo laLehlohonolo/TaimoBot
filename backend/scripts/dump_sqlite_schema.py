@@ -3,8 +3,13 @@
 This is an audit aid only: it never opens or modifies the configured application DB.
 """
 import json
+import sys
 import tempfile
 from pathlib import Path
+
+# When invoked as a script, Python places this file's directory on sys.path.
+# Add the backend root so the existing app package resolves consistently in CI.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import database
 
