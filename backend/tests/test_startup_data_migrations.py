@@ -5,6 +5,7 @@ import unittest
 from app.database import (
     migrate_account_risk_profiles,
     migrate_participant_milestones,
+    migrate_copy_execution_leases,
 )
 
 
@@ -119,6 +120,63 @@ class StartupDataMigrationTests(unittest.TestCase):
             ("user-1",),
         ).fetchone()
         self.assertEqual(preserved["first_trade_at"], "2026-01-31T12:00:00Z")
+
+
+    def test_copy_lease_migration_expires_only_unclaimed_pending_rows(self):
+        self.connection.execute(
+            """
+            CREATE TABLE copy_executions (
+                execution_id TEXT PRIMARY KEY,
+                status TEXT NOT NULL,
+                lease_token TEXT,
+                lease_expires_at TEXT
+            )
+            """
+        )
+        self.connection.executemany(
+            """
+            INSERT INTO copy_executions (
+                execution_id, status, lease_token, lease_expires_at
+            ) VALUES (?, ?, ?, ?)
+            """,
+            [
+                ("legacy-pending", "PENDING", None, None),
+                ("claimed-pending", "PENDING", "worker-token", "2099-01-01T00:00:00Z"),
+                ("failed-unclaimed", "FAILED", None, None),
+            ],
+        )
+
+        migrate_copy_execution_leases(self.connection)
+        legacy = self.connection.execute(
+            "SELECT lease_token, lease_expires_at FROM copy_executions "
+            "WHERE execution_id = 'legacy-pending'"
+        ).fetchone()
+        claimed = self.connection.execute(
+            "SELECT lease_token, lease_expires_at FROM copy_executions "
+            "WHERE execution_id = 'claimed-pending'"
+        ).fetchone()
+        failed = self.connection.execute(
+            "SELECT lease_token, lease_expires_at FROM copy_executions "
+            "WHERE execution_id = 'failed-unclaimed'"
+        ).fetchone()
+
+        self.assertIsNone(legacy["lease_token"])
+        self.assertIsNotNone(legacy["lease_expires_at"])
+        self.assertEqual(claimed["lease_token"], "worker-token")
+        self.assertEqual(claimed["lease_expires_at"], "2099-01-01T00:00:00Z")
+        self.assertIsNone(failed["lease_expires_at"])
+
+        # Re-running startup migration must not steal or shorten a live lease.
+        migrate_copy_execution_leases(self.connection)
+        claimed_after_restart = self.connection.execute(
+            "SELECT lease_token, lease_expires_at FROM copy_executions "
+            "WHERE execution_id = 'claimed-pending'"
+        ).fetchone()
+        self.assertEqual(claimed_after_restart["lease_token"], "worker-token")
+        self.assertEqual(
+            claimed_after_restart["lease_expires_at"],
+            "2099-01-01T00:00:00Z",
+        )
 
 
 if __name__ == "__main__":
