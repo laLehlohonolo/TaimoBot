@@ -229,8 +229,20 @@ class StartupDataMigrationTests(unittest.TestCase):
         self.assertIsNone(rows["legacy-failed"]["lease_token"])
         self.assertIsNone(rows["legacy-failed"]["lease_expires_at"])
 
-        # A second startup must safely recognize the columns already exist.
+        # A second startup must safely recognize the columns already exist
+        # without refreshing a previously assigned legacy expiry timestamp.
+        preserved_expiry = "2000-01-01 00:00:00"
+        self.connection.execute(
+            "UPDATE copy_executions SET lease_expires_at = ? "
+            "WHERE execution_id = 'legacy-pending'",
+            (preserved_expiry,),
+        )
         migrate_copy_execution_leases(self.connection)
+        expiry_after_restart = self.connection.execute(
+            "SELECT lease_expires_at FROM copy_executions "
+            "WHERE execution_id = 'legacy-pending'"
+        ).fetchone()
+        self.assertEqual(expiry_after_restart["lease_expires_at"], preserved_expiry)
         columns_after_restart = {
             row["name"]
             for row in self.connection.execute(
