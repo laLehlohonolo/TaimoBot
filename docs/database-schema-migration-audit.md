@@ -111,15 +111,14 @@ Additional tables omitted from the first pass:
 | `brain_session_calendar_decisions` | Append-only verification/approval/rejection decisions with actor, rationale and evidence URL |
 | `brain_session_calendar_audit` | Append-only calendar audit events |
 
-The current initializer also creates **four append-only/immutability trigger protections**:
+The current initializer also creates **six append-only/immutability triggers**:
 - `trg_brain_calendar_record_immutable`
 - `trg_brain_calendar_no_delete`
 - `trg_brain_session_calendar_decisions_no_update`
 - `trg_brain_session_calendar_decisions_no_delete`
 - `trg_brain_session_calendar_audit_no_update`
 - `trg_brain_session_calendar_audit_no_delete`
-
-Correction: this is six trigger objects, not four. Their exact DDL and error semantics must be preserved in any target-engine implementation. The calendar tables also include foreign keys from decisions/audit to calendar records; the current DDL does not declare cascade deletion.
+ Their exact DDL and error semantics must be preserved in any target-engine implementation. The calendar tables also include foreign keys from decisions/audit to calendar records; the current DDL does not declare cascade deletion.
 
 The current initializer creates 12 named indexes:
 - `idx_auth_sessions_user`
