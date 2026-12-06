@@ -299,10 +299,11 @@ class StartupDataMigrationTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(repeated["realized_pnl"], 125.50)
         self.assertEqual(repeated["gross_realized_pnl"], 125.50)
-        self.assertEqual(
-            self.connection.execute("PRAGMA table_info(trades)").fetchall(),
-            self.connection.execute("PRAGMA table_info(trades)").fetchall(),
-        )
+        columns_after_restart = {
+            row["name"]
+            for row in self.connection.execute("PRAGMA table_info(trades)")
+        }
+        self.assertEqual(columns_after_restart, columns)
 
 
 if __name__ == "__main__":
