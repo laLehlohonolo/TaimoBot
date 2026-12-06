@@ -316,6 +316,7 @@ def migrate_copy_execution_leases(connection):
         SET lease_expires_at = CURRENT_TIMESTAMP
         WHERE status = 'PENDING'
           AND lease_token IS NULL
+          AND lease_expires_at IS NULL
         """
     )
 
