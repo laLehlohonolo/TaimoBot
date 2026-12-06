@@ -195,6 +195,97 @@ class SQLitePersistenceContractTests(unittest.TestCase):
         self.assertEqual(actual_foreign_keys, expected_foreign_keys)
         self.assertEqual(actual_named_indexes, expected_named_indexes)
 
+    def test_calendar_registry_and_history_triggers_enforce_append_only_contract(self):
+        with database.get_connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO brain_session_calendars (
+                    calendar_id, provider, symbol, version, status,
+                    submitted_by, record_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                ("calendar-contract-1", "test-provider", "XAUUSD", 1,
+                 "PENDING", "contract-user", '{"source":"original"}'),
+            )
+            connection.execute(
+                """
+                INSERT INTO brain_session_calendar_decisions (
+                    decision_id, calendar_id, actor_user_id, actor_email,
+                    decision, rationale, evidence_url
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                ("decision-contract-1", "calendar-contract-1",
+                 "contract-admin", "admin@example.com", "VERIFY_SOURCE",
+                 "contract test", "https://example.com/evidence"),
+            )
+            connection.execute(
+                """
+                INSERT INTO brain_session_calendar_audit (
+                    audit_id, calendar_id, event_type, actor_user_id, details_json
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                ("audit-contract-1", "calendar-contract-1", "SUBMITTED",
+                 "contract-user", '{"event":"submitted"}'),
+            )
+
+        forbidden_statements = (
+            (
+                "UPDATE brain_session_calendars SET record_json = ? "
+                "WHERE calendar_id = ?",
+                ('{"source":"changed"}', "calendar-contract-1"),
+            ),
+            (
+                "DELETE FROM brain_session_calendars WHERE calendar_id = ?",
+                ("calendar-contract-1",),
+            ),
+            (
+                "UPDATE brain_session_calendar_decisions SET rationale = ? "
+                "WHERE decision_id = ?",
+                ("changed", "decision-contract-1"),
+            ),
+            (
+                "DELETE FROM brain_session_calendar_decisions "
+                "WHERE decision_id = ?",
+                ("decision-contract-1",),
+            ),
+            (
+                "UPDATE brain_session_calendar_audit SET details_json = ? "
+                "WHERE audit_id = ?",
+                ('{"event":"changed"}', "audit-contract-1"),
+            ),
+            (
+                "DELETE FROM brain_session_calendar_audit WHERE audit_id = ?",
+                ("audit-contract-1",),
+            ),
+        )
+
+        for statement, parameters in forbidden_statements:
+            with self.subTest(statement=statement.split()[0:3]):
+                with self.assertRaises(database.sqlite3.IntegrityError):
+                    with database.get_connection() as connection:
+                        connection.execute(statement, parameters)
+
+        with database.get_connection() as connection:
+            calendar = connection.execute(
+                "SELECT record_json FROM brain_session_calendars "
+                "WHERE calendar_id = ?",
+                ("calendar-contract-1",),
+            ).fetchone()
+            decision = connection.execute(
+                "SELECT rationale FROM brain_session_calendar_decisions "
+                "WHERE decision_id = ?",
+                ("decision-contract-1",),
+            ).fetchone()
+            audit = connection.execute(
+                "SELECT details_json FROM brain_session_calendar_audit "
+                "WHERE audit_id = ?",
+                ("audit-contract-1",),
+            ).fetchone()
+
+        self.assertEqual(calendar["record_json"], '{"source":"original"}')
+        self.assertEqual(decision["rationale"], "contract test")
+        self.assertEqual(audit["details_json"], '{"event":"submitted"}')
+
     def test_connection_returns_named_rows(self):
         with database.get_connection() as connection:
             row = connection.execute(
