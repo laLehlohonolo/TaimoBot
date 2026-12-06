@@ -25,6 +25,15 @@ jobs:
       - name: Run SQLite and SQLAlchemy persistence contract tests
         run: python -m unittest discover -s tests -p 'test_persistence*.py' -v
       - name: Capture full post-init SQLite schema from a disposable database
-        run: python scripts/dump_sqlite_schema.py
+        run: |
+          mkdir -p artifacts
+          python scripts/dump_sqlite_schema.py > artifacts/sqlite-schema.json
+      - name: Upload SQLite schema audit artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: taimobot-sqlite-schema-${{ github.sha }}
+          path: backend/artifacts/sqlite-schema.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Run complete backend unittest suite
         run: python -m unittest discover -s tests -v
