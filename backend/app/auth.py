@@ -58,7 +58,7 @@ def _verify_password(password, encoded):
 
 
 def _normalize_email(email):
-    value = str(email).strip().lower()
+    value = str(email).strip().casefold()
     if len(value) > 254 or value.count("@") != 1:
         raise AuthenticationError("A valid email address is required.")
     local, domain = value.split("@")
