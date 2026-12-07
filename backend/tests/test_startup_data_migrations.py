@@ -759,5 +759,56 @@ class StartupDataMigrationTests(unittest.TestCase):
         self.assertEqual(builtins, 11)
 
 
+
+    def test_full_startup_never_resets_existing_emergency_stop_state(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from app import database
+
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = Path(directory) / "safety-state.db"
+            initial = sqlite3.connect(db_path)
+            initial.execute(
+                """
+                CREATE TABLE system_safety_state (
+                    singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+                    emergency_stop_active INTEGER NOT NULL DEFAULT 0
+                        CHECK (emergency_stop_active IN (0, 1)),
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            initial.execute(
+                """
+                INSERT INTO system_safety_state (
+                    singleton_id, emergency_stop_active, updated_at
+                ) VALUES (1, 1, '2026-12-01T12:00:00Z')
+                """
+            )
+            initial.commit()
+            initial.close()
+
+            with patch.object(database, "DB_PATH", db_path):
+                database.init_db()
+                database.init_db()
+
+            upgraded = sqlite3.connect(db_path)
+            try:
+                state = upgraded.execute(
+                    """
+                    SELECT singleton_id, emergency_stop_active, updated_at
+                    FROM system_safety_state
+                    """
+                ).fetchone()
+                self.assertEqual(
+                    state,
+                    (1, 1, "2026-12-01T12:00:00Z"),
+                )
+            finally:
+                upgraded.close()
+
+
 if __name__ == "__main__":
     unittest.main()
