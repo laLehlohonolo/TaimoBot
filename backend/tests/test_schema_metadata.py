@@ -217,6 +217,43 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
         finally:
             self._restore_database(directory, original_path)
 
+    def test_named_index_collation_and_sort_direction_match_metadata(self):
+        directory, original_path = self._initialized_database()
+        try:
+            expected = {}
+            for table in metadata.tables.values():
+                for index in table.indexes:
+                    expected[index.name] = [
+                        (
+                            expression.name,
+                            getattr(expression.type, "collation", None) or "BINARY",
+                            0,
+                        )
+                        for expression in index.expressions
+                    ]
+
+            with database.get_connection() as connection:
+                actual = {}
+                for table_name in EXPECTED_TABLE_NAMES:
+                    for index in connection.execute(f'PRAGMA index_list("{table_name}")'):
+                        if index["origin"] != "c":
+                            continue
+                        key_columns = [
+                            row for row in connection.execute(
+                                f'PRAGMA index_xinfo("{index["name"]}")'
+                            )
+                            if row["key"]
+                        ]
+                        actual[index["name"]] = [
+                            (row["name"], row["coll"], row["desc"])
+                            for row in sorted(key_columns, key=lambda row: row["seqno"])
+                        ]
+
+            self.assertEqual(actual, expected,
+                             "Named index columns, collations, or sort directions differ")
+        finally:
+            self._restore_database(directory, original_path)
+
     def test_email_unique_index_preserves_nocase_collation(self):
         directory, original_path = self._initialized_database()
         try:
