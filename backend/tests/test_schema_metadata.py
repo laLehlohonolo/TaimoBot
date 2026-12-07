@@ -254,6 +254,54 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
         finally:
             self._restore_database(directory, original_path)
 
+    def test_unique_constraint_collations_match_metadata(self):
+        directory, original_path = self._initialized_database()
+        try:
+            expected = {}
+            for table_name, table in metadata.tables.items():
+                constraints = [
+                    tuple(constraint.columns)
+                    for constraint in table.constraints
+                    if constraint.__class__.__name__ == "UniqueConstraint"
+                ]
+                constraints.extend(
+                    (column,)
+                    for column in table.columns
+                    if column.unique
+                )
+                expected[table_name] = {
+                    tuple(column.name for column in columns): tuple(
+                        getattr(column.type, "collation", None) or "BINARY"
+                        for column in columns
+                    )
+                    for columns in constraints
+                }
+
+            with database.get_connection() as connection:
+                for table_name in EXPECTED_TABLE_NAMES:
+                    actual = {}
+                    for index in connection.execute(
+                        f'PRAGMA index_list("{table_name}")'
+                    ):
+                        if not index["unique"] or index["origin"] != "u":
+                            continue
+                        key_columns = [
+                            row for row in connection.execute(
+                                f'PRAGMA index_xinfo("{index["name"]}")'
+                            )
+                            if row["key"]
+                        ]
+                        key_columns.sort(key=lambda row: row["seqno"])
+                        names = tuple(row["name"] for row in key_columns)
+                        collations = tuple(row["coll"] for row in key_columns)
+                        actual[names] = collations
+                    self.assertEqual(
+                        actual, expected[table_name],
+                        f"Unique constraint collations differ: {table_name}",
+                    )
+        finally:
+            self._restore_database(directory, original_path)
+
     def test_email_unique_index_preserves_nocase_collation(self):
         directory, original_path = self._initialized_database()
         try:
