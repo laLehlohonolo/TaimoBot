@@ -123,6 +123,31 @@ class SessionCalendarRegistryApiTests(unittest.TestCase):
         })
         self.assertEqual(verified.status_code, 201)
         with database.get_connection() as connection:
+            tables = (
+                "brain_session_calendars",
+                "brain_session_calendar_decisions",
+                "brain_session_calendar_audit",
+            )
+            before = {
+                table: connection.execute(
+                    f"SELECT COUNT(*) FROM {table}"
+                ).fetchone()[0]
+                for table in tables
+            }
+            original_record = connection.execute(
+                "SELECT record_json FROM brain_session_calendars WHERE calendar_id = ?",
+                (body["calendar_id"],),
+            ).fetchone()["record_json"]
+            original_decision = connection.execute(
+                "SELECT rationale FROM brain_session_calendar_decisions WHERE calendar_id = ?",
+                (body["calendar_id"],),
+            ).fetchone()["rationale"]
+            original_audit_event = connection.execute(
+                "SELECT event_type FROM brain_session_calendar_audit "
+                "WHERE calendar_id = ? ORDER BY rowid DESC LIMIT 1",
+                (body["calendar_id"],),
+            ).fetchone()["event_type"]
+
             with self.assertRaises(sqlite3.IntegrityError):
                 connection.execute(
                     "UPDATE brain_session_calendar_audit SET event_type = 'ALTERED'"
@@ -145,6 +170,36 @@ class SessionCalendarRegistryApiTests(unittest.TestCase):
                     "DELETE FROM brain_session_calendars WHERE calendar_id = ?",
                     (body["calendar_id"],),
                 )
+
+            after = {
+                table: connection.execute(
+                    f"SELECT COUNT(*) FROM {table}"
+                ).fetchone()[0]
+                for table in tables
+            }
+            self.assertEqual(after, before, "Rejected trigger operations changed row counts")
+            self.assertEqual(
+                connection.execute(
+                    "SELECT record_json FROM brain_session_calendars WHERE calendar_id = ?",
+                    (body["calendar_id"],),
+                ).fetchone()["record_json"],
+                original_record,
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT rationale FROM brain_session_calendar_decisions WHERE calendar_id = ?",
+                    (body["calendar_id"],),
+                ).fetchone()["rationale"],
+                original_decision,
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT event_type FROM brain_session_calendar_audit "
+                    "WHERE calendar_id = ? ORDER BY rowid DESC LIMIT 1",
+                    (body["calendar_id"],),
+                ).fetchone()["event_type"],
+                original_audit_event,
+            )
 
 
 if __name__ == "__main__":
