@@ -101,7 +101,7 @@ class AuthenticationPrimitiveTests(unittest.TestCase):
         # identity contract does not depend on SQLite's ASCII-only NOCASE
         # collation (or on a database-specific case-insensitive collation).
         user = register_user("JÖRG@EXAMPLE.COM", "StrongPassphrase123!")
-        self.assertEqual(user["email"], "j örg@example.com".replace(" ", ""))
+        self.assertEqual(user["email"], "jörg@example.com")
 
         authenticated = authenticate_user(
             "jÖrg@example.com", "StrongPassphrase123!"
