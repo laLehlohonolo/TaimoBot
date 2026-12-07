@@ -5,7 +5,7 @@ startup and must not be used to create or migrate an existing database yet.
 """
 from sqlalchemy import (
     CheckConstraint, Column, Float, ForeignKey, Index, Integer, MetaData,
-    String, Table, Text, UniqueConstraint, text,
+    Table, Text, UniqueConstraint, text,
 )
 
 metadata = MetaData()
@@ -13,7 +13,7 @@ metadata = MetaData()
 users = Table(
     "users", metadata,
     Column("user_id", Text, primary_key=True),
-    Column("email", String(collation="NOCASE"), nullable=False, unique=True),
+    Column("email", Text(collation="NOCASE"), nullable=False, unique=True),
     Column("password_hash", Text, nullable=False),
     Column("created_at", Text, nullable=False, server_default=text("CURRENT_TIMESTAMP")),
 )
