@@ -557,5 +557,35 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
         self.assertIn("idx_copy_relationships_follower", named_indexes)
 
 
+    def test_schema_metadata_compiles_for_postgresql_and_mysql(self):
+        """Catch basic DDL portability regressions without claiming live DB support."""
+        from sqlalchemy.schema import CreateIndex, CreateTable
+        from sqlalchemy.dialects import mysql, postgresql
+
+        dialects = {
+            "postgresql": postgresql.dialect(),
+            "mysql": mysql.dialect(),
+        }
+        for dialect_name, dialect in dialects.items():
+            with self.subTest(dialect=dialect_name):
+                compiled_tables = {}
+                for table_name, table in metadata.tables.items():
+                    statement = str(CreateTable(table).compile(dialect=dialect))
+                    self.assertTrue(statement.strip(), table_name)
+                    self.assertIn(table_name, statement)
+                    compiled_tables[table_name] = statement
+
+                compiled_indexes = []
+                for table in metadata.tables.values():
+                    for index in table.indexes:
+                        statement = str(CreateIndex(index).compile(dialect=dialect))
+                        self.assertTrue(statement.strip(), index.name)
+                        self.assertIn(index.name, statement)
+                        compiled_indexes.append(statement)
+
+                self.assertEqual(set(compiled_tables), set(EXPECTED_TABLE_NAMES))
+                self.assertEqual(len(compiled_indexes), 12)
+
+
 if __name__ == "__main__":
     unittest.main()
