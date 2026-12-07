@@ -555,5 +555,143 @@ class StartupDataMigrationTests(unittest.TestCase):
         )
 
 
+    def test_full_startup_upgrade_preserves_legacy_participant_and_trade_history(self):
+        """Upgrade a pre-ownership/pre-cost/pre-lease DB through the real init_db path."""
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from app import database
+
+        with tempfile.TemporaryDirectory() as directory:
+            legacy_path = Path(directory) / "legacy-taimobot.db"
+            legacy = sqlite3.connect(legacy_path)
+            legacy.executescript(
+                """
+                CREATE TABLE users (
+                    user_id TEXT PRIMARY KEY,
+                    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    password_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE paper_accounts (
+                    account_id TEXT PRIMARY KEY,
+                    starting_balance REAL NOT NULL CHECK (starting_balance > 0),
+                    balance REAL NOT NULL CHECK (balance >= 0),
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE TABLE trades (
+                    trade_id TEXT PRIMARY KEY,
+                    account_id TEXT NOT NULL,
+                    client_order_id TEXT NOT NULL UNIQUE,
+                    symbol TEXT NOT NULL,
+                    side TEXT NOT NULL CHECK (side IN ('BUY', 'SELL')),
+                    quantity REAL NOT NULL CHECK (quantity > 0),
+                    entry_price REAL NOT NULL CHECK (entry_price > 0),
+                    stop_loss REAL NOT NULL CHECK (stop_loss > 0),
+                    take_profit REAL,
+                    status TEXT NOT NULL DEFAULT 'PENDING'
+                        CHECK (status IN ('PENDING', 'OPEN', 'CLOSED', 'REJECTED')),
+                    risk_amount REAL NOT NULL CHECK (risk_amount >= 0),
+                    realized_pnl REAL NOT NULL DEFAULT 0,
+                    opened_at TEXT,
+                    closed_at TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (account_id) REFERENCES paper_accounts(account_id)
+                );
+                CREATE TABLE copy_relationships (
+                    relationship_id TEXT PRIMARY KEY,
+                    source_account_id TEXT NOT NULL,
+                    follower_account_id TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'ACTIVE',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE (source_account_id, follower_account_id)
+                );
+                CREATE TABLE copy_executions (
+                    copy_execution_id TEXT PRIMARY KEY,
+                    relationship_id TEXT NOT NULL,
+                    source_trade_id TEXT NOT NULL,
+                    copied_trade_id TEXT,
+                    status TEXT NOT NULL DEFAULT 'PENDING',
+                    failure_reason TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                INSERT INTO users (user_id, email, password_hash, created_at)
+                VALUES ('legacy-user', 'legacy@example.test', 'existing-hash',
+                        '2025-10-01T09:00:00Z');
+                INSERT INTO paper_accounts (account_id, starting_balance, balance, created_at)
+                VALUES ('legacy-account', 10000, 9875.5, '2025-10-02T09:00:00Z');
+                INSERT INTO trades (
+                    trade_id, account_id, client_order_id, symbol, side, quantity,
+                    entry_price, stop_loss, take_profit, status, risk_amount,
+                    realized_pnl, opened_at, closed_at, created_at
+                ) VALUES (
+                    'legacy-trade', 'legacy-account', 'legacy-order', 'XAUUSD',
+                    'BUY', 0.1, 2000, 1990, 2020, 'CLOSED', 100,
+                    125.5, '2025-10-03T09:00:00Z', '2025-10-03T10:00:00Z',
+                    '2025-10-03T09:00:00Z'
+                );
+                """
+            )
+            legacy.commit()
+            legacy.close()
+
+            with patch.object(database, "DB_PATH", legacy_path):
+                database.init_db()
+                # A second startup must be safe and must not rewrite history.
+                database.init_db()
+
+            upgraded = sqlite3.connect(legacy_path)
+            upgraded.row_factory = sqlite3.Row
+            try:
+                user = upgraded.execute(
+                    "SELECT user_id, email, password_hash, created_at FROM users"
+                ).fetchone()
+                account = upgraded.execute(
+                    "SELECT account_id, starting_balance, balance, owner_user_id, "
+                    "risk_profile FROM paper_accounts WHERE account_id = 'legacy-account'"
+                ).fetchone()
+                trade = upgraded.execute(
+                    "SELECT trade_id, realized_pnl, gross_realized_pnl, "
+                    "spread_cost, commission_cost, swap_cost, other_costs "
+                    "FROM trades WHERE trade_id = 'legacy-trade'"
+                ).fetchone()
+                milestone = upgraded.execute(
+                    "SELECT joined_at, first_trade_at FROM participant_milestones "
+                    "WHERE user_id = 'legacy-user'"
+                ).fetchone()
+
+                self.assertEqual(tuple(user), (
+                    "legacy-user", "legacy@example.test", "existing-hash",
+                    "2025-10-01T09:00:00Z",
+                ))
+                self.assertEqual(account["account_id"], "legacy-account")
+                self.assertEqual(account["starting_balance"], 10000)
+                self.assertEqual(account["balance"], 9875.5)
+                # Legacy ownership stays unassigned; no participant is silently claimed.
+                self.assertIsNone(account["owner_user_id"])
+                self.assertEqual(account["risk_profile"], "STANDARD")
+                self.assertEqual(trade["trade_id"], "legacy-trade")
+                self.assertEqual(trade["realized_pnl"], 125.5)
+                self.assertEqual(trade["gross_realized_pnl"], 125.5)
+                for field in ("spread_cost", "commission_cost", "swap_cost", "other_costs"):
+                    self.assertEqual(trade[field], 0)
+                self.assertEqual(milestone["joined_at"], "2025-10-01T09:00:00Z")
+                # Without a trustworthy legacy owner link, first-trade history
+                # is deliberately not attributed to this user.
+                self.assertIsNone(milestone["first_trade_at"])
+
+                lease_columns = {
+                    row["name"] for row in upgraded.execute(
+                        "PRAGMA table_info(copy_executions)"
+                    )
+                }
+                self.assertTrue({"lease_token", "lease_expires_at"}.issubset(lease_columns))
+            finally:
+                upgraded.close()
+
+
 if __name__ == "__main__":
     unittest.main()
