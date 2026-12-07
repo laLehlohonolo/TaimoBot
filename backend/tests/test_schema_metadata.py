@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app import database
 from app.schema_metadata import EXPECTED_TABLE_NAMES, metadata
+from scripts.dump_sqlite_schema import capture_schema
 
 
 def _sqlite_affinity(declared_type):
@@ -377,6 +378,58 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
                         actual_rowid_alias, expected_rowid_alias,
                         f"SQLite INTEGER PRIMARY KEY rowid-alias semantics differ: {table_name}",
                     )
+        finally:
+            self._restore_database(directory, original_path)
+
+    def test_schema_audit_preserves_index_details_and_trigger_definitions(self):
+        directory, original_path = self._initialized_database()
+        try:
+            with database.get_connection() as connection:
+                snapshot = capture_schema(connection)
+
+            # The audit must retain executable source SQL, not just object names.
+            objects = {
+                (item["type"], item["name"]): item
+                for item in snapshot["objects"]
+            }
+            trigger_names = {
+                "trg_brain_calendar_record_immutable",
+                "trg_brain_calendar_no_delete",
+                "trg_brain_session_calendar_decisions_no_update",
+                "trg_brain_session_calendar_decisions_no_delete",
+                "trg_brain_session_calendar_audit_no_update",
+                "trg_brain_session_calendar_audit_no_delete",
+            }
+            for trigger_name in trigger_names:
+                trigger = objects[("trigger", trigger_name)]
+                self.assertIn("RAISE(ABORT", trigger["sql"].upper())
+
+            # index_xinfo must retain key-column order, collation and direction.
+            named_index_count = 0
+            for table_name, table_snapshot in snapshot["tables"].items():
+                for index in table_snapshot["indexes"]:
+                    if index["origin"] != "c":
+                        continue
+                    named_index_count += 1
+                    key_columns = [
+                        column for column in index["columns"] if column["key"]
+                    ]
+                    self.assertTrue(key_columns, f"Missing index key details: {index['name']}")
+                    self.assertEqual(
+                        [column["seqno"] for column in key_columns],
+                        list(range(len(key_columns))),
+                        f"Index key order is not explicit: {index['name']}",
+                    )
+                    for column in key_columns:
+                        self.assertIn(column["coll"], {"BINARY", "NOCASE", "RTRIM"})
+                        self.assertIn(column["desc"], {0, 1})
+                    self.assertIn(("index", index["name"]), objects)
+
+            self.assertEqual(named_index_count, 12)
+            # Table CREATE statements preserve CHECK and other table-level clauses.
+            for table_name in EXPECTED_TABLE_NAMES:
+                self.assertIn(("table", table_name), objects)
+                self.assertTrue(objects[("table", table_name)]["sql"])
         finally:
             self._restore_database(directory, original_path)
 
