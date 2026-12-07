@@ -114,6 +114,37 @@ class SQLAlchemySchemaMetadataTests(unittest.TestCase):
         finally:
             self._restore_database(directory, original_path)
 
+    def test_declared_sqlite_column_types_match_metadata_exactly(self):
+        directory, original_path = self._initialized_database()
+        try:
+            from sqlalchemy import Float, Integer, String, Text
+
+            def declared_type(column):
+                if isinstance(column.type, Integer):
+                    return "INTEGER"
+                if isinstance(column.type, Float):
+                    return "REAL"
+                if isinstance(column.type, (String, Text)):
+                    return "TEXT"
+                self.fail(f"Unmapped SQLAlchemy type: {column.type!r}")
+
+            with database.get_connection() as connection:
+                for table_name, table in metadata.tables.items():
+                    actual = {
+                        row["name"]: (row["type"] or "").strip().upper()
+                        for row in connection.execute(
+                            f'PRAGMA table_info("{table_name}")'
+                        )
+                    }
+                    for column in table.columns:
+                        self.assertEqual(
+                            actual[column.name],
+                            declared_type(column),
+                            f"Declared SQLite type differs: {table_name}.{column.name}",
+                        )
+        finally:
+            self._restore_database(directory, original_path)
+
     def test_sqlite_type_affinities_match_metadata_for_every_column(self):
         directory, original_path = self._initialized_database()
         try:
