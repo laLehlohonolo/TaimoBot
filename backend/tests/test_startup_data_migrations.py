@@ -9,6 +9,7 @@ from app.database import (
     migrate_trade_columns,
     migrate_trade_cost_ledger,
     migrate_account_ownership,
+    seed_strategy_knowledge,
 )
 
 
@@ -691,6 +692,71 @@ class StartupDataMigrationTests(unittest.TestCase):
                 self.assertTrue({"lease_token", "lease_expires_at"}.issubset(lease_columns))
             finally:
                 upgraded.close()
+
+
+
+    def test_builtin_strategy_seed_is_idempotent_and_never_overwrites_existing_records(self):
+        self.connection.execute(
+            """
+            CREATE TABLE strategy_knowledge (
+                strategy_id TEXT PRIMARY KEY,
+                owner_user_id TEXT,
+                name TEXT NOT NULL,
+                category TEXT NOT NULL,
+                description TEXT NOT NULL,
+                entry_logic TEXT NOT NULL,
+                exit_logic TEXT NOT NULL,
+                risk_notes TEXT NOT NULL,
+                provenance TEXT NOT NULL DEFAULT 'USER_SUBMITTED',
+                evidence_status TEXT NOT NULL DEFAULT 'UNVALIDATED'
+            )
+            """
+        )
+        # A user-created record may already occupy a built-in identifier.
+        # The startup seed must not rewrite or promote that existing record.
+        self.connection.execute(
+            """
+            INSERT INTO strategy_knowledge (
+                strategy_id, owner_user_id, name, category, description,
+                entry_logic, exit_logic, risk_notes, provenance, evidence_status
+            ) VALUES (
+                'builtin-scalping', 'user-1', 'My reviewed scalping method',
+                'CUSTOM', 'User-authored description', 'User entry rule',
+                'User exit rule', 'User risk note', 'USER_SUBMITTED', 'PAPER_TESTED'
+            )
+            """
+        )
+
+        seed_strategy_knowledge(self.connection)
+        seed_strategy_knowledge(self.connection)
+
+        self.assertEqual(
+            self.connection.execute(
+                "SELECT COUNT(*) FROM strategy_knowledge"
+            ).fetchone()[0],
+            12,
+        )
+        existing = self.connection.execute(
+            """
+            SELECT owner_user_id, name, category, description, entry_logic,
+                   exit_logic, risk_notes, provenance, evidence_status
+            FROM strategy_knowledge WHERE strategy_id = 'builtin-scalping'
+            """
+        ).fetchone()
+        self.assertEqual(tuple(existing), (
+            "user-1", "My reviewed scalping method", "CUSTOM",
+            "User-authored description", "User entry rule", "User exit rule",
+            "User risk note", "USER_SUBMITTED", "PAPER_TESTED",
+        ))
+
+        builtins = self.connection.execute(
+            """
+            SELECT COUNT(*) FROM strategy_knowledge
+            WHERE provenance = 'BUILTIN_REFERENCE'
+              AND evidence_status = 'UNVALIDATED'
+            """
+        ).fetchone()[0]
+        self.assertEqual(builtins, 11)
 
 
 if __name__ == "__main__":
