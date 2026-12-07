@@ -84,5 +84,30 @@ class PersistenceEngineTests(unittest.TestCase):
                 )
 
 
+    def test_sqlite_metadata_enforces_case_insensitive_email_uniqueness(self):
+        from sqlalchemy import insert
+        from app.schema_metadata import metadata, users
+
+        engine = create_database_engine("sqlite+pysqlite:///:memory:")
+        try:
+            metadata.create_all(engine)
+            with engine.begin() as connection:
+                connection.execute(insert(users).values(
+                    user_id="user-one",
+                    email="Trader@example.com",
+                    password_hash="hash-one",
+                ))
+
+            with self.assertRaises(IntegrityError):
+                with engine.begin() as connection:
+                    connection.execute(insert(users).values(
+                        user_id="user-two",
+                        email="trader@EXAMPLE.com",
+                        password_hash="hash-two",
+                    ))
+        finally:
+            engine.dispose()
+
+
 if __name__ == "__main__":
     unittest.main()
