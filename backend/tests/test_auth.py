@@ -111,6 +111,20 @@ class AuthenticationPrimitiveTests(unittest.TestCase):
         with self.assertRaises(AuthenticationError):
             register_user("jÖrg@Example.com", "AnotherPassphrase456!")
 
+    def test_unicode_casefold_variants_share_one_normalized_identity(self):
+        # Full Unicode case folding avoids relying on a database collation
+        # for identity equivalence (for example, German sharp-s variants).
+        user = register_user("STRAẞE@example.com", "StrongPassphrase123!")
+        self.assertEqual(user["email"], "strasse@example.com")
+
+        authenticated = authenticate_user(
+            "straße@EXAMPLE.com", "StrongPassphrase123!"
+        )
+        self.assertEqual(authenticated["user_id"], user["user_id"])
+
+        with self.assertRaises(AuthenticationError):
+            register_user("strasse@example.com", "AnotherPassphrase456!")
+
     def test_short_password_is_rejected(self):
         with self.assertRaises(AuthenticationError):
             register_user("short@example.com", "tiny")
