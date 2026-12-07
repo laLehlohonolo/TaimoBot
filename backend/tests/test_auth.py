@@ -125,6 +125,14 @@ class AuthenticationPrimitiveTests(unittest.TestCase):
         with self.assertRaises(AuthenticationError):
             register_user("strasse@example.com", "AnotherPassphrase456!")
 
+    def test_casefold_expansion_cannot_exceed_email_length_limit(self):
+        # Unicode case folding can expand a valid-looking input (ß -> ss).
+        # Enforce the 254-character limit on the canonical stored identity.
+        expanded_email = ("ß" * 126) + "@a.de"
+        self.assertLessEqual(len(expanded_email), 254)
+        with self.assertRaises(AuthenticationError):
+            register_user(expanded_email, "StrongPassphrase123!")
+
     def test_short_password_is_rejected(self):
         with self.assertRaises(AuthenticationError):
             register_user("short@example.com", "tiny")
