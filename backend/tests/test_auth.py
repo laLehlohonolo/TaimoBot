@@ -96,6 +96,21 @@ class AuthenticationPrimitiveTests(unittest.TestCase):
         with self.assertRaises(AuthenticationError):
             register_user("SAME@example.com", "AnotherPassphrase456!")
 
+    def test_unicode_email_case_variants_share_one_normalized_identity(self):
+        # Application normalization happens before persistence, so this
+        # identity contract does not depend on SQLite's ASCII-only NOCASE
+        # collation (or on a database-specific case-insensitive collation).
+        user = register_user("JÖRG@EXAMPLE.COM", "StrongPassphrase123!")
+        self.assertEqual(user["email"], "j örg@example.com".replace(" ", ""))
+
+        authenticated = authenticate_user(
+            "jÖrg@example.com", "StrongPassphrase123!"
+        )
+        self.assertEqual(authenticated["user_id"], user["user_id"])
+
+        with self.assertRaises(AuthenticationError):
+            register_user("jÖrg@Example.com", "AnotherPassphrase456!")
+
     def test_short_password_is_rejected(self):
         with self.assertRaises(AuthenticationError):
             register_user("short@example.com", "tiny")
