@@ -12,6 +12,7 @@ from .safety import require_trading_enabled
 
 
 DEFAULT_SYMBOL = "XAUUSD"
+PAPER_EXECUTION_ALLOWLIST = frozenset({DEFAULT_SYMBOL})
 
 
 @contextmanager
@@ -43,6 +44,11 @@ def validate_symbol(symbol):
     if not re.fullmatch(r"[A-Z0-9._/-]+", value):
         raise ValueError(
             "Instrument symbol contains invalid characters."
+        )
+
+    if value not in PAPER_EXECUTION_ALLOWLIST:
+        raise ValueError(
+            "Instrument is not approved for paper execution."
         )
 
     return value
