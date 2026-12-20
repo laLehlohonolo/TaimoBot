@@ -255,7 +255,7 @@ class PaperTradingTests(unittest.TestCase):
             entry_price=4000,
             stop_loss=3990,
             risk_percent=1.0,
-            symbol="EURUSD"
+            symbol="XAUUSD"
         )
 
         self.assertEqual(result["risk_profile"], "STARTER")
@@ -426,11 +426,16 @@ class PaperTradingTests(unittest.TestCase):
         response = self.client.get("/accounts/UNKNOWN/risk")
         self.assertEqual(response.status_code, 404)
 
-    def test_symbol_is_normalized_to_uppercase(self):
-        self.assertEqual(validate_symbol("eurusd"), "EURUSD")
+    def test_xauusd_symbol_is_normalized_to_uppercase(self):
+        self.assertEqual(validate_symbol("xauusd"), "XAUUSD")
 
-    def test_symbol_with_supported_separator_is_valid(self):
-        self.assertEqual(validate_symbol("EUR/USD"), "EUR/USD")
+    def test_symbols_outside_paper_allowlist_are_rejected(self):
+        for symbol in ("EURUSD", "XAUUSD", "XAUUSD", "EUR/USD"):
+            with self.subTest(symbol=symbol):
+                with self.assertRaisesRegex(
+                    ValueError, "not approved for paper execution"
+                ):
+                    validate_symbol(symbol)
 
     def test_empty_symbol_is_rejected(self):
         with self.assertRaises(ValueError):
