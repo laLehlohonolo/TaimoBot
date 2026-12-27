@@ -453,7 +453,7 @@ class PaperTradingTests(unittest.TestCase):
         self.open_trade("ORDER-GOLD-2", 0.5, "XAUUSD")
 
         with self.assertRaises(RiskError):
-            self.open_trade("ORDER-BTC", 0.1, "BTCUSD")
+            self.open_trade("ORDER-GOLD-3", 0.1, "XAUUSD")
 
     def test_trade_api_returns_consistent_paper_order_contract(self):
         response = self.client.post(
