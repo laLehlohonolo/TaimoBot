@@ -13,6 +13,21 @@ from .safety import require_trading_enabled
 
 DEFAULT_SYMBOL = "XAUUSD"
 
+# Catalogue membership is not execution permission. Until broker-specific
+# contract specifications and sizing are independently verified, XAUUSD is
+# the only instrument enabled for paper order creation.
+EXECUTION_ENABLED_SYMBOLS = frozenset({"XAUUSD"})
+
+
+def require_execution_approval(symbol):
+    """Fail closed unless the normalized instrument is explicitly enabled."""
+    normalized = validate_symbol(symbol)
+    if normalized not in EXECUTION_ENABLED_SYMBOLS:
+        raise ValueError(
+            "Instrument is observation-only and is not approved for paper execution."
+        )
+    return normalized
+
 
 @contextmanager
 def transaction():
@@ -276,7 +291,7 @@ def open_paper_trade(
     account_id = str(account_id).strip()
     client_order_id = str(client_order_id).strip()
     side = str(side).upper().strip()
-    symbol = validate_symbol(symbol)
+    symbol = require_execution_approval(symbol)
 
     if not account_id or not client_order_id:
         raise ValueError("Account ID and order ID are required.")
