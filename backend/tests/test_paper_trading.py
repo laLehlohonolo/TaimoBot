@@ -255,7 +255,7 @@ class PaperTradingTests(unittest.TestCase):
             entry_price=4000,
             stop_loss=3990,
             risk_percent=1.0,
-            symbol="EURUSD"
+            symbol="XAUUSD"
         )
 
         self.assertEqual(result["risk_profile"], "STARTER")
@@ -382,7 +382,7 @@ class PaperTradingTests(unittest.TestCase):
             entry_price=4000,
             stop_loss=3990,
             risk_percent=1.0,
-            symbol="EURUSD"
+            symbol="XAUUSD"
         )
 
         self.assertEqual(
@@ -444,21 +444,16 @@ class PaperTradingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_symbol("A" * 31)
 
-    def test_different_instruments_can_open_separate_positions(self):
-        eur = self.open_trade("ORDER-EUR", 0.5, "EURUSD")
-        gold = self.open_trade("ORDER-GOLD", 0.5, "XAUUSD")
+    def test_observation_only_instrument_cannot_open_a_paper_position(self):
+        with self.assertRaisesRegex(ValueError, "observation-only"):
+            self.open_trade("ORDER-EUR", 0.5, "EURUSD")
 
-        self.assertEqual(eur["symbol"], "EURUSD")
-        self.assertEqual(gold["symbol"], "XAUUSD")
-        self.assertNotEqual(eur["trade_id"], gold["trade_id"])
-        self.assertEqual(gold["total_open_risk"], 100)
-
-    def test_different_instruments_share_one_risk_limit(self):
-        self.open_trade("ORDER-EUR", 0.5, "EURUSD")
-        self.open_trade("ORDER-GOLD", 0.5, "XAUUSD")
+    def test_multiple_positions_share_one_risk_limit(self):
+        self.open_trade("ORDER-GOLD-1", 0.5, "XAUUSD")
+        self.open_trade("ORDER-GOLD-2", 0.5, "XAUUSD")
 
         with self.assertRaises(RiskError):
-            self.open_trade("ORDER-BTC", 0.1, "BTCUSD")
+            self.open_trade("ORDER-GOLD-3", 0.1, "XAUUSD")
 
     def test_trade_api_returns_consistent_paper_order_contract(self):
         response = self.client.post(
@@ -558,13 +553,13 @@ class PaperTradingTests(unittest.TestCase):
         self.assertEqual(resumed.status_code, 200)
         self.assertFalse(self.client.get("/safety/status").json()["emergency_stop"])
 
-    def test_api_accepts_a_valid_instrument_symbol(self):
+    def test_api_accepts_an_approved_execution_instrument(self):
         response = self.client.post(
             "/trades",
             json={
                 "account_id": "TEST-001",
                 "client_order_id": "API-EUR-001",
-                "symbol": "EURUSD",
+                "symbol": "XAUUSD",
                 "side": "BUY",
                 "entry_price": 4000,
                 "stop_loss": 3990,
@@ -573,9 +568,27 @@ class PaperTradingTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["symbol"], "EURUSD")
+        self.assertEqual(response.json()["symbol"], "XAUUSD")
         self.assertEqual(response.json()["risk_percent"], 0.5)
         self.assertEqual(response.json()["risk_amount"], 50)
+
+    def test_api_rejects_observation_only_instrument(self):
+        for symbol in ("EURUSD", "GBPUSD", "USDJPY"):
+            with self.subTest(symbol=symbol):
+                response = self.client.post(
+                    "/trades",
+                    json={
+                        "account_id": "TEST-001",
+                        "client_order_id": f"API-UNAPPROVED-{symbol}",
+                        "symbol": symbol,
+                        "side": "BUY",
+                        "entry_price": 4000,
+                        "stop_loss": 3990,
+                        "risk_percent": 0.5
+                    }
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("observation-only", response.json()["detail"])
 
     def test_api_cannot_override_assigned_risk_profile(self):
         response = self.client.post(
@@ -583,7 +596,7 @@ class PaperTradingTests(unittest.TestCase):
             json={
                 "account_id": "TEST-001",
                 "client_order_id": "API-RISK-OVERRIDE",
-                "symbol": "EURUSD",
+                "symbol": "XAUUSD",
                 "side": "BUY",
                 "entry_price": 4000,
                 "stop_loss": 3990,
@@ -613,7 +626,7 @@ class PaperTradingTests(unittest.TestCase):
 
     def test_closing_trade_returns_its_instrument_symbol(self):
         trade = self.open_trade(
-            "ORDER-CLOSE-SYMBOL", 0.5, "GBPUSD"
+            "ORDER-CLOSE-SYMBOL", 0.5, "XAUUSD"
         )
 
         result = close_paper_trade(
@@ -621,7 +634,7 @@ class PaperTradingTests(unittest.TestCase):
             exit_price=4000
         )
 
-        self.assertEqual(result["symbol"], "GBPUSD")
+        self.assertEqual(result["symbol"], "XAUUSD")
         self.assertEqual(result["status"], "CLOSED")
 
     def test_legacy_database_migration_preserves_existing_trades(self):

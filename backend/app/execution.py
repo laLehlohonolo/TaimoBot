@@ -3,6 +3,7 @@ import uuid
 from contextlib import contextmanager
 
 from .database import get_connection
+from .instruments import EXECUTION_ENABLED_SYMBOLS
 from .risk import (
     calculate_position_size,
     validate_positive_number,
@@ -12,6 +13,15 @@ from .safety import require_trading_enabled
 
 
 DEFAULT_SYMBOL = "XAUUSD"
+
+def require_execution_approval(symbol):
+    """Fail closed unless the normalized instrument is explicitly enabled."""
+    normalized = validate_symbol(symbol)
+    if normalized not in EXECUTION_ENABLED_SYMBOLS:
+        raise ValueError(
+            "Instrument is observation-only and is not approved for paper execution."
+        )
+    return normalized
 
 
 @contextmanager
@@ -276,7 +286,7 @@ def open_paper_trade(
     account_id = str(account_id).strip()
     client_order_id = str(client_order_id).strip()
     side = str(side).upper().strip()
-    symbol = validate_symbol(symbol)
+    symbol = require_execution_approval(symbol)
 
     if not account_id or not client_order_id:
         raise ValueError("Account ID and order ID are required.")
