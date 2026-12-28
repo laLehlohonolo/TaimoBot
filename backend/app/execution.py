@@ -3,6 +3,7 @@ import uuid
 from contextlib import contextmanager
 
 from .database import get_connection
+from .instruments import EXECUTION_ENABLED_SYMBOLS
 from .risk import (
     calculate_position_size,
     validate_positive_number,
@@ -12,12 +13,6 @@ from .safety import require_trading_enabled
 
 
 DEFAULT_SYMBOL = "XAUUSD"
-
-# Catalogue membership is not execution permission. Until broker-specific
-# contract specifications and sizing are independently verified, XAUUSD is
-# the only instrument enabled for paper order creation.
-EXECUTION_ENABLED_SYMBOLS = frozenset({"XAUUSD"})
-
 
 def require_execution_approval(symbol):
     """Fail closed unless the normalized instrument is explicitly enabled."""
