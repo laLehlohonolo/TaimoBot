@@ -471,7 +471,7 @@ export default function App() {
           <h1>Trade with <em>discipline.</em></h1>
           <p className="subhead">A controlled workspace for testing strategies and managing paper-trading risk.</p>
         </div>
-        <button className="refresh" onClick={async () => { await refreshPublicStatus(); if (session?.access_token) await loadAccounts(session.access_token); }} disabled={loading}>
+        <button className="refresh" onClick={async () => { await refreshPublicStatus(); if (session?.access_token) { await loadAccounts(session.access_token); if (selectedId) await loadSelectedAccount(session.access_token, selectedId); } }} disabled={loading}>
           {loading ? "Refreshing…" : "↻ Refresh status"}
         </button>
       </section>
@@ -515,7 +515,7 @@ export default function App() {
                 <>
                   <div className="workspace-heading"><div><p className="eyebrow">ACCOUNT / {account.account_id}</p><h2>Account overview</h2></div><StatusPill good={true}>Paper trading</StatusPill></div>
                   <div className="status-grid account-metrics">
-                    <MetricCard label="CURRENT BALANCE" value={"R " + Number(account.current_balance).toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} note={"Starting balance R " + Number(account.starting_balance).toLocaleString("en-ZA")} />
+                    <MetricCard label="PAPER LEDGER BALANCE" value={"R " + Number(account.current_balance).toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} note="Simulated account ledger only · not broker equity or withdrawable wallet funds." />
                     <MetricCard label="OPEN POSITIONS" value={account.open_trades} note={account.total_trades + " total trades"} />
                     <MetricCard label="REALIZED P&L" value={"R " + Number(account.realized_pnl).toFixed(2)} note={account.closed_trades + " closed trades"} />
                   </div>
